@@ -16,8 +16,10 @@ import uuid
 from typing import Annotated, Any, Literal
 from urllib.parse import quote, urlencode
 
+import asyncssh
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, WebSocket
 from pydantic import BaseModel, Field
+from sqlalchemy import text
 from starlette.websockets import WebSocketDisconnect
 from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import WebSocketException
@@ -28,12 +30,16 @@ from janus_ops.admin.common import record
 from janus_ops.auth.deps import require_node_permission
 from janus_ops.auth.sessions import Session
 from janus_ops.containers.router import _close, _ws_session
+from janus_ops.proxmox import ci_profile, deploy, profiles_router
 from janus_ops.proxmox.access import Cluster, ProxmoxAccess
 from janus_ops.proxmox.backup_audit import collect as backup_collect
+from janus_ops.proxmox.ci_profile import Family
 from janus_ops.proxmox.client import PveError, ssl_context
+from janus_ops.terminal.connector import ConnectError, open_connection
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/proxmox", tags=["proxmox"])
+router.include_router(profiles_router.router)
 Reader = Annotated[Session, Depends(require_node_permission("inventory.read", "key"))]
 Manager = Annotated[Session, Depends(require_node_permission("proxmox.manage", "key"))]
 
@@ -50,6 +56,13 @@ STATUS = {
     "pve_auth_failed": 502,
     "pve_forbidden": 403,
     "invalid_upid": 422,
+    "vmid_in_use": 409,
+    "image_not_found": 422,
+    "storage_not_usable": 422,
+    "node_not_online": 409,
+    "profile_not_found": 404,
+    "no_ssh_for_node": 502,
+    "snippet_write_failed": 502,
 }
 NodeName = Annotated[str, Field(pattern=PVE_NODE)]
 
@@ -227,8 +240,324 @@ async def overview(request: Request, key: uuid.UUID, _: Reader) -> dict[str, Any
 
 
 @router.get("/{key}/nextid")
-async def nextid(request: Request, key: uuid.UUID, _: Reader) -> dict[str, int]:
-    return {"vmid": int(await _call(request, key, "GET", "/cluster/nextid"))}
+async def nextid(
+    request: Request,
+    key: uuid.UUID,
+    _: Reader,
+    vmid: Annotated[int | None, Query(ge=100, le=999_999_999)] = None,
+) -> dict[str, Any]:
+    """The next free id; with `vmid`, whether that id is free."""
+    if vmid is None:
+        return {"vmid": int(await _call(request, key, "GET", "/cluster/nextid"))}
+    return {"vmid": vmid, "free": await _vmid_free(request, key, vmid)}
+
+
+async def _vmid_free(request: Request, key: uuid.UUID, vmid: int) -> bool:
+    try:
+        await _access(request).call(str(key), "GET", "/cluster/nextid", {"vmid": vmid})
+    except PveError as exc:  # PVE answers 400 "already exists" for an id in use
+        if exc.code == "pve_error" and exc.status == 400:
+            return False
+        raise _http(exc) from None
+    return True
+
+
+# ---------------------------------------------------------------- deploy a cloud-init VM
+
+
+async def _storage_configs(request: Request, key: uuid.UUID) -> dict[str, dict[str, Any]]:
+    try:  # needs Datastore.Audit; without it directory paths are unknown, volume ids still work
+        rows = await _access(request).call(str(key), "GET", "/storage")
+    except PveError as exc:
+        if exc.code != "pve_forbidden":
+            raise _http(exc) from None
+        return {}
+    return {r["storage"]: r for r in rows if r.get("storage")}
+
+
+async def _images(
+    request: Request, key: uuid.UUID, node: str, resources: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], bool]:
+    """Cloud images on the storages of `node`, restricted to JANUS_PVE_IMAGES_PATH if it matches
+    any storage (otherwise everything is listed and the flag says the path matched nothing)."""
+    configured = request.app.state.settings.pve_images_path
+    stores = deploy.image_storages(resources, await _storage_configs(request, key), node)
+    matching = [s for s in stores if deploy.path_allows(configured, s)]
+    matched = bool(matching) or not configured
+    images: list[dict[str, Any]] = []
+    for store in matching if matching else stores:
+        path = f"/nodes/{_node(node)}/storage/{quote(store['storage'], safe='')}/content"
+        try:
+            items = await _call(request, key, "GET", path, params={"content": store["content"]})
+        except HTTPException:
+            continue  # one unreadable storage must not hide the others
+        images += [e for i in items if (e := deploy.image_entry(store, i))]
+    return sorted(images, key=lambda i: (i["name"].lower(), i["storage"])), matched
+
+
+@router.get("/{key}/deploy/{node}")
+async def deploy_options(request: Request, key: uuid.UUID, node: str, _: Reader) -> dict[str, Any]:
+    """What the deploy form offers for one PVE node: disk storages (Ceph first), bridges, images."""
+    _node(node)
+    resources = await _call(request, key, "GET", "/cluster/resources")
+    try:
+        nets = await _call(
+            request, key, "GET", f"/nodes/{node}/network", params={"type": "any_bridge"}
+        )
+    except HTTPException:
+        nets = []
+    images, matched = await _images(request, key, node, resources)
+    configs = await _storage_configs(request, key)
+    return {
+        "storages": deploy.disk_storages(resources, node),
+        "bridges": sorted(
+            ({"iface": n["iface"], "cidr": n.get("cidr")} for n in nets if n.get("iface")),
+            key=lambda b: b["iface"],
+        ),
+        "images": images,
+        "snippets": [
+            {"storage": x["storage"], "shared": x["shared"]}
+            for x in deploy.snippet_storages(resources, configs, node)
+        ],
+        "images_path": request.app.state.settings.pve_images_path,
+        "images_path_matched": matched,
+    }
+
+
+HOSTNAME = r"^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$"
+DEPLOY_WAIT_S = 300
+
+
+class DeployIn(BaseModel):
+    node: NodeName
+    vmid: int = Field(ge=100, le=999_999_999)
+    name: str = Field(pattern=HOSTNAME)
+    ram: str = Field(max_length=20, description='"1gb", "16 GB", "512mb": converted to MiB')
+    disk: str = Field(max_length=20, description='"32", "32G", "1T": GiB, rounded up')
+    cores: int = Field(default=2, ge=1, le=256)
+    storage: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+    bridge: str = Field(default="vmbr0", pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$")
+    image: str = Field(max_length=500, description="`source` of an entry of the images list")
+    ip: str = Field(default="dhcp", max_length=50)
+    gateway: str | None = Field(default=None, max_length=45)
+    dns: str | None = Field(default=None, max_length=200)
+    ci_user: str | None = Field(default=None, pattern=r"^[a-z_][a-z0-9_-]{0,31}$")
+    ci_password: str | None = Field(default=None, max_length=128, repr=False)
+    ssh_keys: str | None = Field(default=None, max_length=8000)
+    start: bool = True
+    # cloud-init profile (see ci_profile): which one, which blocks are switched on or off for
+    # this VM, the OS family it renders for (default: the profile's) and where the file goes
+    ci_profile: uuid.UUID | None = None
+    ci_blocks: dict[str, bool] = Field(default_factory=dict)
+    ci_family: Family | None = None
+    snippets_storage: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+async def _vendor_data(request: Request, body: DeployIn) -> tuple[str, str, list[str]] | None:
+    """(YAML, profile name, blocks on) for the VM, or None when the profile adds nothing."""
+    if body.ci_profile is None:
+        return None
+    async with request.app.state.engine.connect() as conn:
+        row = (
+            await conn.execute(
+                text("SELECT name, family, blocks FROM pve_ci_profile WHERE id = :id"),
+                {"id": body.ci_profile},
+            )
+        ).first()
+    if row is None:
+        raise HTTPException(404, "profile_not_found")
+    try:
+        blocks = ci_profile.with_switches(
+            ci_profile.Blocks.model_validate(row.blocks), body.ci_blocks
+        )
+        text_yaml = ci_profile.render(blocks, body.ci_family or row.family, body.ci_user)
+    except ci_profile.ProfileError as exc:
+        raise HTTPException(422, exc.code) from None
+    return (text_yaml, row.name, blocks.enabled()) if text_yaml else None
+
+
+async def _snippet_file(
+    request: Request,
+    session: Session,
+    cluster: Cluster,
+    node: str,
+    store: dict[str, Any],
+    filename: str,
+    content: str | None,
+) -> None:
+    """Write (or, with content None, remove) a snippet in the storage's directory on the node.
+
+    The PVE API cannot upload snippets, so this goes over SFTP with the node's SSH capability:
+    first the node itself, then the other members when the storage is shared. The file is
+    written under a temporary name and renamed, so a half-written file is never read."""
+    members = sorted(cluster.endpoints, key=lambda e: e.label != node)
+    members = [e for e in members if store["shared"] or e.label == node]
+    folder, last = f"{store['base']}/snippets", "no_ssh_for_node"
+    state = request.app.state
+    for ep in members:
+        try:
+            opened = await open_connection(
+                state.engine,
+                state.vault,
+                state.settings,
+                ep.node_id,
+                (session.user_id, session.username),
+            )
+        except ConnectError as exc:
+            last = exc.code
+            continue
+        try:
+            async with opened.conn.start_sftp_client() as sftp:
+                if content is None:
+                    with contextlib.suppress(asyncssh.SFTPNoSuchFile):
+                        await sftp.remove(f"{folder}/{filename}")
+                    return
+                temp = f"{folder}/.{filename}.{uuid.uuid4().hex[:8]}"
+                await sftp.makedirs(folder, exist_ok=True)
+                async with sftp.open(temp, "wb") as remote:
+                    await remote.write(content.encode())
+                await sftp.chmod(temp, 0o644)
+                await sftp.posix_rename(temp, f"{folder}/{filename}")
+                return
+        except (asyncssh.Error, OSError):
+            last = "snippet_write_failed"
+        finally:
+            opened.close()
+    raise HTTPException(STATUS.get(last, 502), last)
+
+
+async def _wait_task(request: Request, key: uuid.UUID, node: str, upid: str) -> str:
+    """Exit status of a task ("OK" when it went well), or "timeout"."""
+    path = f"/nodes/{_node(node)}/tasks/{quote(upid, safe='')}/status"
+    deadline = time.monotonic() + DEPLOY_WAIT_S
+    while True:
+        status = await _call(request, key, "GET", path)
+        if status.get("status") == "stopped":
+            return str(status.get("exitstatus") or "")
+        if time.monotonic() > deadline:
+            return "timeout"
+        await asyncio.sleep(2)
+
+
+@router.post("/{key}/deploy")
+async def deploy_vm(
+    request: Request, key: uuid.UUID, body: DeployIn, session: Manager
+) -> dict[str, Any]:
+    """Create a VM from a cloud image: create (imports the image), grow the disk to the size
+    asked, optionally start. Everything is checked before the first change; after that each
+    step is reported and the sequence stops at the first one that fails."""
+    cluster = await _cluster(request, key)
+    try:
+        ram, size_gb = deploy.ram_mb(body.ram), deploy.disk_gb(body.disk)
+        ci = deploy.cloudinit(
+            body.ci_user, body.ci_password, body.ssh_keys, body.ip, body.gateway, body.dns
+        )
+    except deploy.DeployError as exc:
+        raise HTTPException(422, exc.code) from None
+    resources = await _call(request, key, "GET", "/cluster/resources")
+    node = next(
+        (r for r in resources if r.get("type") == "node" and r.get("node") == body.node), None
+    )
+    if not node or node.get("status") != "online":
+        raise HTTPException(409, "node_not_online")
+    if not any(s["storage"] == body.storage for s in deploy.disk_storages(resources, body.node)):
+        raise HTTPException(422, "storage_not_usable")
+    images, _ = await _images(request, key, body.node, resources)
+    if not any(i["source"] == body.image for i in images):  # never pass a free-form path on
+        raise HTTPException(422, "image_not_found")
+    if not await _vmid_free(request, key, body.vmid):
+        raise HTTPException(409, "vmid_in_use")
+    vendor = await _vendor_data(request, body)
+    store = None
+    if vendor:
+        configs = await _storage_configs(request, key)
+        store = next(
+            (
+                x
+                for x in deploy.snippet_storages(resources, configs, body.node)
+                if x["storage"] == body.snippets_storage
+            ),
+            None,
+        )
+        if store is None:
+            raise HTTPException(422, "snippets_storage_required")
+    snippet_name = f"janus-{body.vmid}-vendor.yaml"
+
+    config: dict[str, Any] = {
+        "vmid": body.vmid,
+        "name": body.name,
+        "memory": ram,
+        "cores": body.cores,
+        "cpu": "x86-64-v2-AES",
+        "ostype": "l26",
+        "scsihw": "virtio-scsi-single",
+        "scsi0": f"{body.storage}:0,import-from={body.image},discard=on",
+        "ide2": f"{body.storage}:cloudinit",
+        "net0": f"virtio,bridge={body.bridge}",
+        "boot": "order=scsi0",
+        "serial0": "socket",  # cloud images log to the serial console; also lets the console work
+        "agent": "enabled=1",
+        **ci,
+    }
+    if vendor and store:
+        config["cicustom"] = f"vendor={store['storage']}:snippets/{snippet_name}"
+    steps: list[dict[str, Any]] = []
+    result: dict[str, Any] = {"vmid": body.vmid, "node": body.node, "ok": False, "steps": steps}
+    audit_payload = {
+        **body.model_dump(mode="json", exclude={"ci_password", "ssh_keys"}),
+        "ci_profile_name": vendor[1] if vendor else None,
+        "ci_blocks_on": vendor[2] if vendor else [],
+        "ram_mb": ram,
+        "disk_gb": size_gb,
+        "password_set": bool(body.ci_password),
+        "ssh_keys": len((body.ssh_keys or "").splitlines()),
+    }
+
+    def step(name: str, ok: bool, detail: str = "") -> bool:
+        steps.append({"step": name, "ok": ok, "detail": detail})
+        return ok
+
+    base = f"/nodes/{body.node}/qemu"
+    if vendor and store:  # before the VM exists: a file that cannot be written stops here
+        await _snippet_file(request, session, cluster, body.node, store, snippet_name, vendor[0])
+        step("cloud-init file", True, f"{store['storage']}:snippets/{snippet_name}")
+    try:
+        upid = await _call(request, key, "POST", base, data=config)
+    except HTTPException:
+        if vendor and store:
+            with contextlib.suppress(HTTPException):
+                await _snippet_file(request, session, cluster, body.node, store, snippet_name, None)
+        raise
+    await _audit(request, session, "deploy_started", cluster, str(body.vmid), audit_payload)
+    exit_status = await _wait_task(request, key, body.node, upid)
+    if not step("create", exit_status == "OK", "" if exit_status == "OK" else exit_status):
+        if vendor and store:
+            with contextlib.suppress(HTTPException):
+                await _snippet_file(request, session, cluster, body.node, store, snippet_name, None)
+        return result | {"upid": upid}
+    try:
+        current = (await _call(request, key, "GET", f"{base}/{body.vmid}/config")).get("scsi0")
+        have = deploy.config_size_mib(current)
+        if have is not None and size_gb * 1024 <= have:
+            step("resize", True, "kept: the image is already that size or larger")
+        else:
+            await _call(
+                request, key, "PUT", f"{base}/{body.vmid}/resize",
+                data={"disk": "scsi0", "size": f"{size_gb}G"},
+            )  # fmt: skip
+            step("resize", True, f"{size_gb} GB")
+        if body.start:
+            result["upid"] = await _call(request, key, "POST", f"{base}/{body.vmid}/status/start")
+            step("start", True)
+    except HTTPException as exc:
+        step(
+            "resize" if not any(s["step"] == "resize" for s in steps) else "start",
+            False,
+            str(exc.detail),
+        )
+        return result
+    result["ok"] = True
+    return result
 
 
 # ---------------------------------------------------------------- guests

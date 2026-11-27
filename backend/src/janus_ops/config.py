@@ -153,6 +153,12 @@ class Settings(BaseSettings):
     agent_enroll_ttl_s: int = Field(default=900, ge=60, le=86400)
     agent_bootstrap_wait_s: int = Field(default=45, ge=0, le=300)
 
+    # --- Proxmox VM deploy (cloud-init). Directory where the cloud images (.qcow2, .img) live: the
+    # base directory of a PVE storage ("/var/lib/vz", "/mnt/pve/cephfs") or the folder itself
+    # ("/var/lib/vz/template/iso", "/var/lib/vz/import"). Janus-Ops lists the images of the PVE
+    # storages that match it; unset = every image found on any storage of the node
+    pve_images_path: str | None = Field(default=None, max_length=300)
+
     # --- SNMP traps (F8): a v2c receiver, off unless a port is set. A port below 1024 needs
     # privileges: the compose profile snmp-traps runs it in its own container on 1162 and
     # publishes it as 162/udp
@@ -299,6 +305,16 @@ class Settings(BaseSettings):
         if not value.startswith("https://"):
             raise ValueError("must start with https://")
         return value.rstrip("/")
+
+    @field_validator("pve_images_path")
+    @classmethod
+    def _pve_images_path_absolute(cls, value: str | None) -> str | None:
+        if not value or not value.strip():
+            return None  # empty = no filter
+        path = value.strip().rstrip("/") or "/"
+        if not path.startswith("/") or ".." in path.split("/") or "," in path:
+            raise ValueError("must be an absolute path without .. or commas")
+        return path
 
     @field_validator("agent_server_url")
     @classmethod

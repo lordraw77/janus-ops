@@ -197,3 +197,48 @@ export function when(epoch: number | null | undefined): string {
   if (!epoch) return "–";
   return new Date(epoch * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
 }
+
+// ---------------------------------------------------------------- deploy a cloud-init VM
+
+export type DeployStorage = { storage: string; type: string; kind: string; ceph: boolean; shared: boolean; total: number; avail: number };
+export type DeployImage = { name: string; storage: string; size: number | null; source: string; via: "volume" | "path" };
+export type DeployOptions = {
+  storages: DeployStorage[];
+  bridges: { iface: string; cidr: string | null }[];
+  images: DeployImage[];
+  snippets: { storage: string; shared: boolean }[];
+  images_path: string | null;
+  images_path_matched: boolean;
+};
+export type DeployResult = {
+  vmid: number;
+  node: string;
+  ok: boolean;
+  upid?: string;
+  steps: { step: string; ok: boolean; detail: string }[];
+};
+
+const UNIT_MIB: Record<string, number> = { "": 1024, m: 1, mb: 1, mib: 1, g: 1024, gb: 1024, gib: 1024, t: 1048576, tb: 1048576, tib: 1048576 };
+
+/** "1gb", "16 GB", "512mb", "1.5g", "16" (a bare number is GB) -> MiB; null when it is not a size.
+ * The backend converts again: this is the preview and the input of the node recommendation. */
+export function parseMib(text: string): number | null {
+  const m = /^\s*(\d+(?:[.,]\d+)?)\s*([a-zA-Z]*)\s*$/.exec(text);
+  if (!m) return null;
+  const factor = UNIT_MIB[m[2].toLowerCase()];
+  return factor === undefined ? null : Math.round(parseFloat(m[1].replace(",", ".")) * factor);
+}
+
+/** The online node with the most room left once the VM is on it: memory counts 60 %, CPU 40 %.
+ * Nodes that cannot hold `ramMib` are never recommended; null when none can. */
+export function recommendNode(nodes: PveNode[], ramMib: number | null): string | null {
+  const need = (ramMib ?? 0) * 1024 * 1024;
+  let best: { node: string; score: number } | null = null;
+  for (const n of nodes) {
+    if (n.status !== "online" || !n.maxmem || n.mem === null) continue;
+    if (n.maxmem - n.mem < need) continue;
+    const score = 0.6 * ((n.mem + need) / n.maxmem) + 0.4 * (n.cpu ?? 0);
+    if (best === null || score < best.score) best = { node: n.node, score };
+  }
+  return best?.node ?? null;
+}

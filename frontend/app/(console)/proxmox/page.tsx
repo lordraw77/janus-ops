@@ -24,6 +24,8 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { CiProfiles } from "@/components/CiProfiles";
+import { ProxmoxDeploy } from "@/components/ProxmoxDeploy";
 import { FilterBar } from "@/components/FilterBar";
 import { SortTh } from "@/components/SortTh";
 import type { TerminalStatus } from "@/components/TerminalView";
@@ -51,7 +53,7 @@ import {
 // xterm.js touches `window`: load it in the browser only
 const TerminalView = dynamic(() => import("@/components/TerminalView").then((m) => m.TerminalView), { ssr: false });
 
-type Tab = "guests" | "nodes" | "backups" | "tasks";
+type Tab = "guests" | "nodes" | "backups" | "tasks" | "deploy" | "profiles";
 type Tracked = Started & { label: string; detail?: TaskDetail; error?: string };
 type ConsoleTarget = { pvenode: string; kind: "qemu" | "lxc" | "node"; vmid?: number; title: string };
 type SortKey = "vmid" | "name" | "node" | "status" | "cpu" | "mem" | "uptime";
@@ -1072,6 +1074,8 @@ function ClusterView({ cluster }: { cluster: Cluster }) {
     ["nodes", "Nodes & storage"],
     ["backups", "Backups"],
     ["tasks", "Tasks"],
+    ["deploy", "Deploy VM"],
+    ["profiles", "Cloud-init"],
   ];
   return (
     <div className="space-y-3">
@@ -1111,6 +1115,8 @@ function ClusterView({ cluster }: { cluster: Cluster }) {
       )}
       {data && tab === "nodes" && <NodesTab data={data} onShell={(n) => setConsole({ pvenode: n, kind: "node", title: `shell ${n}` })} />}
       {tab === "backups" && <BackupsTab clusterKey={key} onLog={setLog} />}
+      {data && tab === "deploy" && <ProxmoxDeploy clusterKey={key} data={data} onStarted={started} onChanged={reload} />}
+      {tab === "profiles" && <CiProfiles />}
       {tab === "tasks" && <TasksTab clusterKey={key} onLog={setLog} />}
       {guest && data && (
         <GuestDialog

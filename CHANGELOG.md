@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.16.0 — 2026-11-27
+
+**Added**
+- **Deploy VM** tab on the Proxmox page: creates a VM from a **cloud image** (qcow2/img) with **cloud-init**. You choose the
+  node (the least loaded one that has room for the VM is suggested, and can be changed), the VM name and ID (the next free ID
+  is filled in and checked), the memory (write `1GB`, `16GB` or `512MB`: it is converted to MB), the disk size, the
+  datastore, the bridge and the image, and the network: DHCP or a static IP with gateway and DNS, plus user, password and SSH
+  keys. The datastores are read from the cluster, **Ceph RBD** first. The disk is grown to the size asked and the VM can be
+  started right away; the password never reaches the audit log. Needs `proxmox.manage`.
+- **Cloud-init profiles** (Proxmox → **Cloud-init** tab). A profile is a set of settings, each with its own switch, that a new
+  VM can receive: **sudo without password** for the user of the deploy form, SSH with password, keyboard layout, DNS servers,
+  proxy (environment, shell, systemd, apt or dnf), CA certificates, and a custom part (commands, files, other cloud-config
+  keys). In the **Deploy VM** tab you pick a profile and switch each block on or off for that VM, see the YAML it will
+  receive, and choose the OS family (Debian/Ubuntu or RHEL/Rocky/CentOS: DNS, keyboard, proxy and SSH are set up differently).
+  **Upload YAML** reads a cloud-config file you already use and builds the profile from it; what is not recognised is kept in
+  the Custom block, and a `users` section (with its password) is dropped. The settings go to the VM as cloud-init
+  vendor-data: the file is written in the Snippets folder of a storage over SFTP, so the Proxmox node needs the SSH
+  capability. Needs `proxmox.manage` to change profiles.
+- `JANUS_PVE_IMAGES_PATH`: where the cloud images are kept on the Proxmox storages (the base directory of a storage or the
+  folder itself). Unset = the images of every storage of the node. Proxmox lists `.qcow2`, `.raw` and `.vmdk` only in a storage with
+  the content type **Import** (folder `import/`) and `.img` and `.iso` only in **ISO images**; a file in ISO is used by its path,
+  which Proxmox accepts for `root@pam` (user and password) only, an Import volume works with an API token too. The disk
+  storages and the network file systems that Proxmox mounts itself (`/mnt/pve/<id>`) are handled. Migration `0047`.
+
 ## 0.15.0 — 2026-11-27
 
 **Added**

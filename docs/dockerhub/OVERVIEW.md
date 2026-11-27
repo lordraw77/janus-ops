@@ -108,7 +108,7 @@ Check readiness:
 
 ```bash
 curl -k https://localhost/api/v1/ready
-# {"status":"ok","version":"0.15.0","checks":{"timescaledb":"ok","schema":"ok","database":"ok"}}
+# {"status":"ok","version":"0.16.0","checks":{"timescaledb":"ok","schema":"ok","database":"ok"}}
 ```
 
 Optional pieces of `compose.yaml` are **profiles**: list the ones you want in `COMPOSE_PROFILES` in `.env`.
@@ -303,12 +303,12 @@ Sign in as `breakglass`. Every use is audited and logged as a warning.
 # 1. Apply the schema (needs PostgreSQL 16 with the TimescaleDB extension)
 docker run --rm \
   -e JANUS_DATABASE_URL='postgresql+asyncpg://janus:PASSWORD@db-host:5432/janus' \
-  lordraw/janus-ops:0.15.0 migrate
+  lordraw/janus-ops:0.16.0 migrate
 
 # 2. Start the server
 docker run -d --name janus-ops -p 127.0.0.1:8000:8000 \
   -e JANUS_DATABASE_URL='postgresql+asyncpg://janus:PASSWORD@db-host:5432/janus' \
-  lordraw/janus-ops:0.15.0
+  lordraw/janus-ops:0.16.0
 ```
 
 ## Configuration
@@ -342,6 +342,7 @@ Variables read by the `janus-ops` process:
 | `JANUS_BAO_TRANSIT_MOUNT` / `JANUS_BAO_TRANSIT_KEY` | `transit` / `janus-kek` | Transit engine mount and key |
 | `JANUS_BAO_KV_MOUNT` / `JANUS_BAO_KV_PREFIX` | `secret` / `janus-ops` | KV v2 mount and path prefix (`openbao-kv`) |
 | `JANUS_BAO_CA_FILE` / `JANUS_BAO_TIMEOUT_S` / `JANUS_BAO_DEK_CACHE_S` | system CAs / `5` / `300` | CA bundle; request timeout; how long unwrapped data keys stay in memory |
+| `JANUS_PVE_IMAGES_PATH` | — | Where the cloud images (`.qcow2`, `.img`) are kept on the Proxmox storages, for the Deploy VM tab; unset = any storage of the node |
 | `JANUS_RECORDINGS_DIR` | — | Terminal recordings directory; unset or empty = no recording |
 | `JANUS_TERMINAL_IDLE_S` / `JANUS_TERMINAL_MAX_PER_USER` | `1800` / `10` | Terminal inactivity timeout; open terminals per user |
 | `JANUS_SSH_CONNECT_TIMEOUT_S` | `10` | SSH connect timeout |
@@ -364,7 +365,7 @@ Variables used by the Compose stack (`.env`):
 
 | Variable | Default | Description |
 |---|---|---|
-| `JANUS_IMAGE` / `JANUS_VERSION` | `lordraw/janus-ops` / `0.15.0` | Image and tag to run |
+| `JANUS_IMAGE` / `JANUS_VERSION` | `lordraw/janus-ops` / `0.16.0` | Image and tag to run |
 | `JANUS_DOMAIN` | `localhost` | Host name served by Caddy |
 | `JANUS_TLS` | `internal` | `internal` (local CA, works offline) or an e-mail for ACME |
 | `JANUS_HTTP_PORT` / `JANUS_HTTPS_PORT` | `80` / `443` | Host ports of the proxy |
@@ -414,7 +415,7 @@ Variables used by the Compose stack (`.env`):
 
 | Tag | Meaning |
 |---|---|
-| `X.Y.Z` (e.g. `0.15.0`) | Immutable release, built from git tag `vX.Y.Z` |
+| `X.Y.Z` (e.g. `0.16.0`) | Immutable release, built from git tag `vX.Y.Z` |
 | `X.Y` (e.g. `0.5`) | Latest patch release of that minor version |
 | `latest` | Most recent release |
 

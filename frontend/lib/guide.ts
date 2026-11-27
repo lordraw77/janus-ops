@@ -267,6 +267,8 @@ export const GUIDE: GuideSection[] = [
         items: [
           "**Overview**: quorum, nodes, storage and every VM and container, with start, shutdown, reboot and stop.",
           "**Guest actions**: snapshots, clone, migration, task logs and a **console in the browser** (LXC, VM serial port, node shell).",
+          "**Deploy VM**: creates a VM from a cloud image with cloud-init (needs `proxmox.manage`). Pick the node (the least loaded one is suggested), name, ID, memory (`1GB`, `16GB`…), disk size, datastore (Ceph included), image and network. Images are read from the storages of the node, in the directory `JANUS_PVE_IMAGES_PATH` if set.",
+          "**Cloud-init**: profiles of settings for new VMs — sudo without password, SSH with password, keyboard, DNS, proxy, CA certificates and custom commands — each with its own switch. **Upload YAML** builds a profile from a cloud-config file you already use (users and passwords are dropped). In **Deploy VM** pick a profile and switch each block on or off for that VM. The Proxmox node needs the SSH capability: the file is written to the Snippets folder of a storage.",
           "**Backups**: audits the vzdump archives — no backup, a failed one, too old for the job's schedule, or not covered by any job.",
         ],
       },

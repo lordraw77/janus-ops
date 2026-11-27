@@ -47,7 +47,7 @@ services:
     networks: [edge]
 
   janus-ops:
-    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.15.0}
+    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.16.0}
     restart: unless-stopped
     environment:
       <<: *janus-env
@@ -75,6 +75,8 @@ services:
       JANUS_BREAKGLASS_USERNAME: ${JANUS_BREAKGLASS_USERNAME:-breakglass}
       # SSH bastion: terminal recordings (asciicast) on the "recordings" volume
       JANUS_RECORDINGS_DIR: ${JANUS_RECORDINGS_DIR-/var/lib/janus-ops/recordings}
+      # Proxmox VM deploy: where the cloud images (.qcow2/.img) are stored on the PVE storages
+      JANUS_PVE_IMAGES_PATH: ${JANUS_PVE_IMAGES_PATH:-}
       JANUS_TERMINAL_IDLE_S: ${JANUS_TERMINAL_IDLE_S:-1800}
       JANUS_TERMINAL_MAX_PER_USER: ${JANUS_TERMINAL_MAX_PER_USER:-10}
       JANUS_SFTP_MAX_UPLOAD_MB: ${JANUS_SFTP_MAX_UPLOAD_MB:-1024}
@@ -113,7 +115,7 @@ services:
 
   # One-shot: database migrations, then the initial administrator (created only if missing)
   setup:
-    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.15.0}
+    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.16.0}
     command: ["setup"]
     restart: "no"
     environment:
@@ -216,7 +218,7 @@ services:
   # inventory node (same address) are kept; anything else is dropped and counted.
   snmp-trap:
     profiles: [snmp-traps]
-    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.15.0}
+    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.16.0}
     command: ["snmp-trap"]
     restart: unless-stopped
     environment:
@@ -245,7 +247,7 @@ services:
   # /proc/net/arp. A subnet behind a router is reported as "not on this network".
   lan-scanner:
     profiles: [lan-watch]
-    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.15.0}
+    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.16.0}
     command: ["lan-scan"]
     restart: unless-stopped
     network_mode: host
