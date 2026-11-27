@@ -353,8 +353,11 @@ class DeployIn(BaseModel):
     snippets_storage: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
-async def _vendor_data(request: Request, body: DeployIn) -> tuple[str, str, list[str]] | None:
-    """(YAML, profile name, blocks on) for the VM, or None when the profile adds nothing."""
+async def _vendor_data(
+    request: Request, body: DeployIn
+) -> tuple[str, str, list[str], list[str]] | None:
+    """(YAML, profile name, blocks on, DNS servers if that block is on) for the VM, or None when the
+    profile adds nothing."""
     if body.ci_profile is None:
         return None
     async with request.app.state.engine.connect() as conn:
@@ -373,7 +376,8 @@ async def _vendor_data(request: Request, body: DeployIn) -> tuple[str, str, list
         text_yaml = ci_profile.render(blocks, body.ci_family or row.family, body.ci_user)
     except ci_profile.ProfileError as exc:
         raise HTTPException(422, exc.code) from None
-    return (text_yaml, row.name, blocks.enabled()) if text_yaml else None
+    dns = blocks.dns.servers if blocks.dns.enabled else []
+    return (text_yaml, row.name, blocks.enabled(), dns) if text_yaml else None
 
 
 async def _snippet_file(
@@ -499,6 +503,10 @@ async def deploy_vm(
         "agent": "enabled=1",
         **ci,
     }
+    if vendor and vendor[3] and "nameserver" not in config:
+        # DNS also as the native field: cloud-init applies it with the network, before the first
+        # package upgrade, which the block's own commands (run later) cannot do
+        config["nameserver"] = " ".join(vendor[3])
     if vendor and store:
         config["cicustom"] = f"vendor={store['storage']}:snippets/{snippet_name}"
     steps: list[dict[str, Any]] = []

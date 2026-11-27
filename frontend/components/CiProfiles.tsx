@@ -232,6 +232,7 @@ function ProfileEditor({ draft, onClose, onSaved }: { draft: Draft; onClose: () 
         <div className="space-y-3 rounded-md border border-line p-3">
           {toggle("sudo")}
           {toggle("ssh_password")}
+          {toggle("guest_agent")}
           {toggle("keyboard")}
           {blocks.keyboard.enabled && (
             <div className="ml-6 max-w-40">

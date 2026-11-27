@@ -47,7 +47,7 @@ services:
     networks: [edge]
 
   janus-ops:
-    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.16.0}
+    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.16.1}
     restart: unless-stopped
     environment:
       <<: *janus-env
@@ -115,7 +115,7 @@ services:
 
   # One-shot: database migrations, then the initial administrator (created only if missing)
   setup:
-    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.16.0}
+    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.16.1}
     command: ["setup"]
     restart: "no"
     environment:
@@ -218,7 +218,7 @@ services:
   # inventory node (same address) are kept; anything else is dropped and counted.
   snmp-trap:
     profiles: [snmp-traps]
-    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.16.0}
+    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.16.1}
     command: ["snmp-trap"]
     restart: unless-stopped
     environment:
@@ -247,7 +247,7 @@ services:
   # /proc/net/arp. A subnet behind a router is reported as "not on this network".
   lan-scanner:
     profiles: [lan-watch]
-    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.16.0}
+    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.16.1}
     command: ["lan-scan"]
     restart: unless-stopped
     network_mode: host

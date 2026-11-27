@@ -33,7 +33,16 @@ FORBIDDEN_EXTRA = {
     "users", "user", "password", "chpasswd", "ssh_pwauth", "ca_certs", "keyboard",
     "write_files", "runcmd", "ssh_authorized_keys", "hostname", "fqdn", "bootcmd",
 }  # fmt: skip
-BLOCK_NAMES = ("sudo", "ssh_password", "keyboard", "dns", "proxy", "ca_certs", "custom")
+BLOCK_NAMES = (
+    "sudo",
+    "ssh_password",
+    "guest_agent",
+    "keyboard",
+    "dns",
+    "proxy",
+    "ca_certs",
+    "custom",
+)
 
 
 class ProfileError(ValueError):
@@ -49,6 +58,10 @@ class Sudo(BaseModel):
 
 
 class SshPassword(BaseModel):
+    enabled: bool = False
+
+
+class GuestAgent(BaseModel):
     enabled: bool = False
 
 
@@ -139,6 +152,7 @@ class Custom(BaseModel):
 class Blocks(BaseModel):
     sudo: Sudo = Field(default_factory=Sudo)
     ssh_password: SshPassword = Field(default_factory=SshPassword)
+    guest_agent: GuestAgent = Field(default_factory=GuestAgent)
     keyboard: Keyboard = Field(default_factory=Keyboard)
     dns: Dns = Field(default_factory=Dns)
     proxy: Proxy = Field(default_factory=Proxy)
@@ -223,6 +237,10 @@ def render(blocks: Blocks, family: Family, user: str | None = None) -> str | Non
                 " > /etc/ssh/sshd_config.d/99-janus-allow-pass.conf"
             )
         cmds.append("systemctl restart ssh || systemctl restart sshd")
+    packages: list[str] = []
+    if blocks.guest_agent.enabled:  # Proxmox asks for the agent (agent=1); cloud images lack it
+        packages.append("qemu-guest-agent")
+        cmds.append("systemctl enable --now qemu-guest-agent || systemctl start qemu-guest-agent")
     if blocks.keyboard.enabled:
         if family == "debian":
             doc["keyboard"] = {"layout": blocks.keyboard.layout}
@@ -256,11 +274,8 @@ def render(blocks: Blocks, family: Family, user: str | None = None) -> str | Non
                     f'Acquire::https::Proxy "{blocks.proxy.url}";\n',
                 )
             )
-        else:
-            cmds.append(
-                "grep -q '^proxy=' /etc/dnf/dnf.conf"
-                f' || echo "proxy={blocks.proxy.url}" >> /etc/dnf/dnf.conf'
-            )
+        else:  # a file, not a command: runcmd runs after the package upgrade, which needs the proxy
+            files.append(_file("/etc/dnf/dnf.conf", f"proxy={blocks.proxy.url}\n", append=True))
     if blocks.ca_certs.enabled and blocks.ca_certs.certs:
         doc["ca_certs"] = {"trusted": list(blocks.ca_certs.certs)}  # the module runs update-ca-*
     if blocks.custom.enabled:
@@ -269,6 +284,11 @@ def render(blocks: Blocks, family: Family, user: str | None = None) -> str | Non
             files.append(f.model_dump(exclude_none=True, exclude_defaults=True))
         cmds += c.runcmd
         doc.update(c.extra)
+    if packages:
+        have = doc.get("packages")
+        doc["packages"] = packages + [
+            p for p in (have if isinstance(have, list) else []) if p not in packages
+        ]
     if files:
         doc["write_files"] = files
     if cmds:
@@ -339,6 +359,10 @@ def parse_yaml(text: str) -> dict[str, Any]:
         path, content = f["path"], str(f.get("content") or "")
         if path.startswith("/etc/sudoers.d/") and "NOPASSWD" in content:
             b["sudo"]["enabled"] = True
+        elif path == "/etc/dnf/dnf.conf" and (m := re.search(r"^proxy=(\S+)\s*$", content, re.M)):
+            b["proxy"]["enabled"] = True
+            b["proxy"]["url"] = b["proxy"].get("url") or m.group(1)
+            rhel += 1
         elif path.startswith("/etc/systemd/resolved.conf.d/") and (
             m := re.search(r"^DNS=(.+)$", content, re.M)
         ):
@@ -380,6 +404,8 @@ def parse_yaml(text: str) -> dict[str, Any]:
             b["proxy"]["enabled"] = True
             b["proxy"]["url"] = b["proxy"].get("url") or m.group(1)
             rhel += 1
+        elif re.match(r"^systemctl (enable|start|restart)\b.*\bqemu-guest-agent\b", cmd):
+            b["guest_agent"]["enabled"] = True
         elif re.match(r"^(update-ca-trust|update-ca-certificates)\b", cmd):
             rhel += cmd.startswith("update-ca-trust")
             debian += cmd.startswith("update-ca-certificates")
@@ -390,6 +416,12 @@ def parse_yaml(text: str) -> dict[str, Any]:
         else:
             custom_cmds.append(cmd)
 
+    pkgs = extra.get("packages")
+    if isinstance(pkgs, list) and "qemu-guest-agent" in pkgs:
+        b["guest_agent"]["enabled"] = True
+        extra["packages"] = [p for p in pkgs if p != "qemu-guest-agent"]
+        if not extra["packages"]:
+            del extra["packages"]
     if custom_files or custom_cmds or extra:
         b["custom"] = {
             "enabled": True,

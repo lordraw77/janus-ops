@@ -7,6 +7,7 @@ export type WriteFile = { path: string; content?: string; permissions?: string; 
 export type Blocks = {
   sudo: { enabled: boolean };
   ssh_password: { enabled: boolean };
+  guest_agent: { enabled: boolean };
   keyboard: { enabled: boolean; layout: string };
   dns: { enabled: boolean; servers: string[] };
   proxy: { enabled: boolean; url: string; no_proxy: string };
@@ -30,6 +31,7 @@ export type ParsedYaml = { blocks: Blocks; family: Family; notes: string[] };
 export const BLOCKS: { name: BlockName; label: string; hint: string }[] = [
   { name: "sudo", label: "Sudo without password", hint: "The user of the deploy form gets ALL=(ALL) NOPASSWD:ALL" },
   { name: "ssh_password", label: "SSH with password", hint: "Allows password login and restarts sshd; the password does not expire" },
+  { name: "guest_agent", label: "Guest agent", hint: "Installs and starts qemu-guest-agent: Proxmox then sees the IP and can shut the VM down cleanly" },
   { name: "keyboard", label: "Keyboard layout", hint: "Console and X11 layout" },
   { name: "dns", label: "DNS servers", hint: "systemd-resolved (Debian, Ubuntu) or NetworkManager (Rocky, CentOS)" },
   { name: "proxy", label: "Proxy", hint: "Environment, shell, systemd and the package manager (apt or dnf)" },
@@ -46,6 +48,7 @@ export function emptyBlocks(): Blocks {
   return {
     sudo: { enabled: false },
     ssh_password: { enabled: false },
+    guest_agent: { enabled: false },
     keyboard: { enabled: false, layout: "it" },
     dns: { enabled: false, servers: [] },
     proxy: { enabled: false, url: "", no_proxy: "" },

@@ -148,7 +148,9 @@ def test_families_differ_where_they_must() -> None:
     assert deb["keyboard"] == {"layout": "it"} and "keyboard" not in rh
     assert any("resolved" in f["path"] for f in deb["write_files"])
     assert any("apt" in f["path"] for f in deb["write_files"])
-    assert any("nmcli" in c for c in rh["runcmd"]) and any("dnf.conf" in c for c in rh["runcmd"])
+    assert any("nmcli" in c for c in rh["runcmd"])
+    dnf = next(f for f in rh["write_files"] if f["path"] == "/etc/dnf/dnf.conf")
+    assert dnf["content"] == f"proxy={PROXY}\n" and dnf["append"] is True
     assert not any("resolved" in f["path"] for f in rh["write_files"])
 
 
@@ -195,3 +197,44 @@ def test_hostile_or_malformed_values_are_refused(data: dict) -> None:
 def test_bad_yaml_is_refused(text: str) -> None:
     with pytest.raises(ProfileError):
         cp.parse_yaml(text)
+
+
+def test_dnf_proxy_is_a_file_so_it_exists_before_the_package_upgrade() -> None:
+    """runcmd runs after package_upgrade (which Proxmox turns on): a proxy set there is too late."""
+    out = cp.render(Blocks.model_validate({"proxy": {"enabled": True, "url": PROXY}}), "rhel")
+    doc = yaml.safe_load(out or "")
+    assert "dnf" not in " ".join(doc.get("runcmd", []))
+    assert any(f["path"] == "/etc/dnf/dnf.conf" for f in doc["write_files"])
+    assert cp.parse_yaml(out or "")["blocks"]["proxy"]["url"] == PROXY  # and it reads back
+
+
+def test_guest_agent_block() -> None:
+    blocks = Blocks.model_validate({"guest_agent": {"enabled": True}})
+    for family in ("debian", "rhel"):
+        doc = yaml.safe_load(cp.render(blocks, family) or "")
+        assert doc["packages"] == ["qemu-guest-agent"]
+        assert any("qemu-guest-agent" in c for c in doc["runcmd"])
+    # next to the packages of the custom block, without losing either
+    both = Blocks.model_validate(
+        {
+            "guest_agent": {"enabled": True},
+            "custom": {"enabled": True, "extra": {"packages": ["htop"]}},
+        }
+    )
+    assert yaml.safe_load(cp.render(both, "debian") or "")["packages"] == [
+        "qemu-guest-agent",
+        "htop",
+    ]
+    # an uploaded file that installs it turns the block on
+    got = cp.parse_yaml(
+        "packages: [htop, qemu-guest-agent]\nruncmd:\n  - systemctl enable --now qemu-guest-agent\n"
+    )
+    assert got["blocks"]["guest_agent"]["enabled"]
+    assert got["blocks"]["custom"]["extra"] == {"packages": ["htop"]}
+    assert got["blocks"]["custom"]["runcmd"] == []
+
+
+def test_a_profile_saved_before_a_block_existed_gets_its_default() -> None:
+    old = {"sudo": {"enabled": True}}  # as stored by 0.16.0, without guest_agent
+    blocks = Blocks.model_validate(old)
+    assert blocks.guest_agent.enabled is False and blocks.enabled() == ["sudo"]

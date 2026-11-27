@@ -32,7 +32,7 @@ def _row(r: Any) -> dict[str, Any]:
         "name": r.name,
         "description": r.description,
         "family": r.family,
-        "blocks": r.blocks,
+        "blocks": Blocks.model_validate(r.blocks).model_dump(),  # blocks added later get defaults
         "updated_at": r.updated_at.isoformat(),
     }
 

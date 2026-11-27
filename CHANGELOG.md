@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.16.1 — 2026-11-27
+
+**Added**
+- Cloud-init profiles: a **Guest agent** block that installs and starts `qemu-guest-agent`. Rocky, CentOS and most cloud
+  images do not ship it, but the VM is created with the agent on, so Proxmox could not read the IP or shut the VM down cleanly.
+
+**Fixed**
+- Profiles on RHEL, Rocky and CentOS: the **proxy for dnf** is now written as a file (`/etc/dnf/dnf.conf`) instead of a
+  command. Proxmox turns on a package upgrade at first boot and cloud-init runs commands after it, so on a network that needs
+  the proxy the upgrade failed before the proxy was set. Debian and Ubuntu were not affected.
+- The **DNS servers** of a profile are also given to Proxmox as the VM's `nameserver`, which cloud-init applies with the
+  network, before the first package upgrade (the block's own commands run later). Unless the deploy form has its own DNS.
+- A profile saved before a block existed shows it switched off instead of failing.
+
 ## 0.16.0 — 2026-11-27
 
 **Added**

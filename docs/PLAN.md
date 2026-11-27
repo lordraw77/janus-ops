@@ -967,8 +967,8 @@ No blocking question. The `[VERIFY]` points remain to be closed during the indiv
 ```
 STATE
   Tier:        L
-  Phase:       Engineer — release 0.16.0; F0–F7 completed (F7 and F6 with partial checks, §5.10 and §5.9); F8 completed in code with partial checks (§5.11); F2 with AC-04 verified only on Debian amd64
-  Delivered:   plan v0.33, migrations 0001–0047, release 0.16.0 (Proxmox VM deploy from a cloud image with cloud-init profiles; before it 0.15.0: Network watch, compose profiles for the optional pieces; before it 0.14.0: workflow management steps, in-app Guide and wiki, dashboard card orders and compact view; before it 0.13.0: SNMP traps and MIBs, configuration export/import, credential reveal, VM-to-hypervisor link); F0–F5 (F3 alerts, F4 containers, F5 Proxmox); F0–F2: web SSH bastion, SFTP, snippets;
+  Phase:       Engineer — release 0.16.1; F0–F7 completed (F7 and F6 with partial checks, §5.10 and §5.9); F8 completed in code with partial checks (§5.11); F2 with AC-04 verified only on Debian amd64
+  Delivered:   plan v0.33, migrations 0001–0047, release 0.16.1 (guest agent block, dnf proxy and DNS applied before the first upgrade; before it 0.16.0: Proxmox VM deploy from a cloud image with cloud-init profiles; before it 0.15.0: Network watch, compose profiles for the optional pieces; before it 0.14.0: workflow management steps, in-app Guide and wiki, dashboard card orders and compact view; before it 0.13.0: SNMP traps and MIBs, configuration export/import, credential reveal, VM-to-hypervisor link); F0–F5 (F3 alerts, F4 containers, F5 Proxmox); F0–F2: web SSH bastion, SFTP, snippets;
                Go agent (WSS tunnel, telemetry, buffer), enrollment with an ed25519 key,
                SSH bootstrap, idempotent Timescale ingest, NOC dashboard and node page;
                F6 Ansible, F7 AI Copilot; F8: exec/PTY through the agent, signed auto-update with rollback and mass rollout,

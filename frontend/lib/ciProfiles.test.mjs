@@ -14,8 +14,9 @@ test("enabledBlocks lists what is on, in the order of the editor", () => {
   const b = emptyBlocks();
   assert.deepEqual(enabledBlocks(b), []);
   b.proxy.enabled = true;
+  b.guest_agent.enabled = true;
   b.sudo.enabled = true;
-  assert.deepEqual(enabledBlocks(b), ["sudo", "proxy"]);
+  assert.deepEqual(enabledBlocks(b), ["sudo", "guest_agent", "proxy"]);
 });
 
 test("the custom block goes to JSON text and back", () => {
