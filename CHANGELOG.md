@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.17.0 — 2026-11-30
 
 **Added**
 - Network watch: the **vendor** of each MAC (IEEE registry, shipped with the app; a random/private MAC says so), and an
