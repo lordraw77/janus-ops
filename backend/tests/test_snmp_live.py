@@ -25,6 +25,10 @@ def _v2c(port: int, community: str = COMMUNITY) -> Target:
     return Target(host="127.0.0.1", port=port, version="v2c", community=community)
 
 
+def _v1(port: int, community: str = COMMUNITY) -> Target:
+    return Target(host="127.0.0.1", port=port, version="v1", community=community)
+
+
 def _v3(port: int, **overrides: Any) -> Target:
     values: dict[str, Any] = {
         "host": "127.0.0.1",
@@ -126,3 +130,13 @@ def test_silent_device_times_out_with_a_stable_code() -> None:
 def test_incomplete_targets_are_refused_before_any_packet(target: Target, code: str) -> None:
     reading = _get(target, SYS_SERVICES)
     assert reading.error == code
+
+
+def test_v1_reads_a_value_and_reports_a_missing_oid() -> None:
+    with snmp_agent() as port:
+        ok = _get(_v1(port), SYS_SERVICES)
+        missing = _get(_v1(port), "1.3.6.1.4.1.99999.1.0")
+        wrong = _get(_v1(port, "wrong"), SYS_SERVICES)
+    assert ok.error is None and ok.number is not None
+    assert missing.error == "no_such_object"
+    assert wrong.error == "timeout"

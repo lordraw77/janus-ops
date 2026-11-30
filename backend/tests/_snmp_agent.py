@@ -45,6 +45,7 @@ def _serve(port: int, ready: threading.Event, box: dict[str, Any]) -> None:
     )
     config.add_v1_system(snmp, "reader", COMMUNITY)
     config.add_vacm_user(snmp, 2, "reader", "noAuthNoPriv", SYSTEM, SYSTEM)
+    config.add_vacm_user(snmp, 1, "reader", "noAuthNoPriv", SYSTEM, SYSTEM)
     config.add_v3_user(
         snmp,
         V3_USER,

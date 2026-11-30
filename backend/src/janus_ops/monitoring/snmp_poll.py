@@ -62,7 +62,7 @@ class SnmpError(Exception):
 class Target:
     host: str
     port: int
-    version: str  # "v2c" or "v3"
+    version: str  # "v1", "v2c" or "v3"
     community: str | None = None
     user: str | None = None
     security_level: str = "authPriv"  # noAuthNoPriv | authNoPriv | authPriv
@@ -100,7 +100,7 @@ async def load_target(conn: AsyncConnection, vault: Vault | None, node_id: str) 
         raise SnmpError("no_credential")
     config: dict[str, Any] = row.config or {}
     version = str(config.get("version", "v2c"))
-    expected = "generic" if version == "v2c" else "snmp_v3"
+    expected = "generic" if version in COMMUNITY_VERSIONS else "snmp_v3"
     if row.cred_kind != expected:
         raise SnmpError("credential_kind_mismatch")
     if vault is None or not vault.available:
@@ -110,8 +110,8 @@ async def load_target(conn: AsyncConnection, vault: Vault | None, node_id: str) 
     except (VaultUnavailable, DecryptionError):
         raise SnmpError("vault_unavailable") from None
     port = int(config.get("port", 161))
-    if version == "v2c":
-        return Target(host=row.address, port=port, version="v2c", community=str(secret["secret"]))
+    if version in COMMUNITY_VERSIONS:
+        return Target(host=row.address, port=port, version=version, community=str(secret["secret"]))
     return Target(
         host=row.address,
         port=port,
@@ -126,9 +126,12 @@ async def load_target(conn: AsyncConnection, vault: Vault | None, node_id: str) 
 
 
 def _auth(target: Target) -> CommunityData | UsmUserData:
-    if target.version == "v2c":
+    if target.version in COMMUNITY_VERSIONS:
         if not target.community:
             raise SnmpError("no_community")
+        if target.version == "v1":
+            # old devices only; same clear-text community, and no 64-bit counters or GETBULK
+            return CommunityData(target.community, mpModel=0)  # noqa: S508 - mpModel 0 = SNMPv1
         # v2c is an explicit choice of the operator (the capability default is v2c only for
         # devices that have no v3); it sends the community in clear text
         return CommunityData(target.community, mpModel=1)  # noqa: S508 - mpModel 1 = SNMPv2c
@@ -211,7 +214,9 @@ async def get(target: Target, oid: str, timeout_s: float) -> Reading:
         # the indication text names the timeout or the authentication failure; no secret is in it
         return Reading("", None, error=_indication_code(str(indication)))
     if status:
-        return Reading("", None, error="pdu_error")
+        # SNMPv1 has no noSuchObject: a missing OID is the error status noSuchName
+        name = status.prettyPrint() if hasattr(status, "prettyPrint") else ""
+        return Reading("", None, error="no_such_object" if name == "noSuchName" else "pdu_error")
     if not binds:
         return Reading("", None, error="no_such_object")
     return classify(binds[0][1])
@@ -228,6 +233,7 @@ def _indication_code(text_value: str) -> str:
     return "request_failed"
 
 
+COMMUNITY_VERSIONS = frozenset({"v1", "v2c"})
 MAX_WALK_ROWS = 500
 WALK_BUDGET_S = 60.0
 

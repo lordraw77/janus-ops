@@ -73,8 +73,8 @@ class DockerConfig(_Config):
 
 
 class SnmpConfig(_Config):
-    # v2c: credential `generic` (the community). v3: credential `snmp_v3` (user and passphrases).
-    version: Literal["v2c", "v3"] = "v2c"
+    # v1, v2c: credential `generic` (the community). v3: credential `snmp_v3` (user, passphrases).
+    version: Literal["v1", "v2c", "v3"] = "v2c"
     port: int = Field(default=161, ge=1, le=65535)
     # v3 only: noAuthNoPriv and authNoPriv exist for devices without encryption; the default
     # is authPriv. MD5 and DES are not offered.
@@ -416,8 +416,8 @@ async def _validated_capabilities(
             if kind not in cred_kinds:
                 raise HTTPException(422, f"credential_kind_mismatch:{cap.kind}")
             if cap.kind == "snmp":
-                # v2c reads a community, v3 reads a user: the two are not interchangeable
-                wanted = "generic" if config["version"] == "v2c" else "snmp_v3"
+                # v1/v2c read a community, v3 reads a user: the two are not interchangeable
+                wanted = "snmp_v3" if config["version"] == "v3" else "generic"
                 if kind != wanted:
                     raise HTTPException(422, "credential_kind_mismatch:snmp")
         if cap.kind == "docker" and config["via"] == "ssh" and "ssh" not in kinds:

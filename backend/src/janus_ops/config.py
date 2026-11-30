@@ -167,6 +167,14 @@ class Settings(BaseSettings):
     snmp_trap_communities: SecretStr | None = Field(
         default=None, description="Comma-separated v2c communities accepted for traps"
     )
+    snmp_trap_forward: SecretStr | None = Field(
+        default=None,
+        description='JSON list of managers to relay stored traps to: [{"host","port","community"}]',
+    )
+    snmp_trap_v3_users: SecretStr | None = Field(
+        default=None,
+        description='JSON list of SNMPv3 trap senders: [{"user","engine_id","auth","priv",..}]',
+    )
 
     # --- LAN watch: who sweeps the subnets. local = this process (a host install); external = a
     # lan-scanner container on the host network (profile lan-watch); the compose file sets it

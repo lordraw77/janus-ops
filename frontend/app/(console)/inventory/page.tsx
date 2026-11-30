@@ -305,6 +305,7 @@ function NodeDialog({
                       <>
                         <Field label="Version">
                           <select value={String(c.config.version)} onChange={(e) => setConfig(kind, "version", e.target.value)} className={SELECT}>
+                            <option value="v1">v1</option>
                             <option value="v2c">v2c</option>
                             <option value="v3">v3</option>
                           </select>

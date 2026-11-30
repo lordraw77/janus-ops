@@ -3,7 +3,7 @@
 #
 # Optional pieces are PROFILES of this file: turn them on with COMPOSE_PROFILES in deploy/.env
 # (comma separated), or `docker compose --profile <name> ...`:
-#   snmp-traps   SNMP trap receiver (its own container, publishes UDP 162). Needs JANUS_SNMP_TRAP_COMMUNITIES.
+#   snmp-traps   SNMP trap receiver (its own container, publishes UDP 162). Needs JANUS_SNMP_TRAP_COMMUNITIES and/or JANUS_SNMP_TRAP_V3_USERS.
 #   lan-watch    LAN scanner on the host network (ARP/ping sweeps for Network watch) and the loopback
 #                relay it uses to reach the database.
 #   openbao      An OpenBao that unseals itself, as master key or KV (docs/OPENBAO.md).
@@ -225,7 +225,9 @@ services:
       JANUS_DATABASE_URL: postgresql+asyncpg://janus:${POSTGRES_PASSWORD:?run make env}@db:5432/janus
       JANUS_LOG_LEVEL: ${JANUS_LOG_LEVEL:-INFO}
       JANUS_SNMP_TRAP_PORT: "1162"
-      JANUS_SNMP_TRAP_COMMUNITIES: ${JANUS_SNMP_TRAP_COMMUNITIES:?set JANUS_SNMP_TRAP_COMMUNITIES (comma-separated)}
+      JANUS_SNMP_TRAP_COMMUNITIES: ${JANUS_SNMP_TRAP_COMMUNITIES:-}
+      JANUS_SNMP_TRAP_V3_USERS: ${JANUS_SNMP_TRAP_V3_USERS:-}
+      JANUS_SNMP_TRAP_FORWARD: ${JANUS_SNMP_TRAP_FORWARD:-}
     ports:
       - "${JANUS_SNMP_TRAP_HOST_PORT:-162}:1162/udp"
     depends_on:

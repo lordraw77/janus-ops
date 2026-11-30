@@ -116,7 +116,7 @@ function Receiver({ status }: { status: Status | null }) {
         <>
           <span className="flex items-center gap-2 text-ok">
             <span className="inline-block h-2 w-2 rounded-full bg-ok" aria-hidden />
-            listening on UDP {status.port} (v2c)
+            listening on UDP {status.port} (v1/v2c/v3)
           </span>
           <span className="font-mono text-fg-muted">{status.last_hour} in the last hour</span>
           {status.dropped > 0 && <span className="font-mono text-warn">{status.dropped} dropped since start</span>}

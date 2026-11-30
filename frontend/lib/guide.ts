@@ -320,7 +320,8 @@ export const GUIDE: GuideSection[] = [
         items: [
           "Set the communities you accept: `JANUS_SNMP_TRAP_COMMUNITIES=public-ro,lab` in `deploy/.env`.",
           "Turn the receiver on: add `snmp-traps` to `COMPOSE_PROFILES` in `deploy/.env` and start the stack again (`make docker/run`). It runs in its own container and publishes **162/udp**.",
-          "Point your devices at this server, port **162/udp**, SNMP v2c, with one of the communities. SNMPv3 traps are not accepted yet.",
+          "Point your devices at this server, port **162/udp**, SNMP v1/v2c with one of the communities. For **SNMPv3**, set `JANUS_SNMP_TRAP_V3_USERS` to a JSON list like `[{\"user\":\"ups\",\"engine_id\":\"80001f88…\",\"auth\":\"…\",\"priv\":\"…\"}]`: a v3 trap is sent with the *device's* engine id, so each entry needs the engine id of the device that sends as that user (`auth_protocol` SHA or SHA256, `priv_protocol` AES128 or AES256, passphrases of 8+ characters; without `priv` it is authNoPriv).",
+          "To **relay** every stored trap to another manager (an NMS), set `JANUS_SNMP_TRAP_FORWARD` to a JSON list like `[{\"host\":\"nms.lan\",\"port\":162,\"community\":\"…\"}]`. Traps go out as SNMPv2c with the payload as received plus `snmpTrapAddress.0` holding the original source. Only traps that were stored (from an inventory node) are relayed; a manager that is down is skipped.",
         ],
       },
       { t: "h", text: "From a trap to an alert" },

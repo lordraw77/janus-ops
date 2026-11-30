@@ -140,6 +140,7 @@ def create_app(
             asyncio.create_task(retention.loop(engine, settings.recordings_dir)),
             asyncio.create_task(discovery.loop(engine)),
         ]
+        tasks.append(asyncio.create_task(lan.notify_loop(engine, app.state.vault)))
         if settings.lan_scan == "local":
             tasks.append(asyncio.create_task(lan.loop(engine)))
         communities = snmp_trap.parse_communities(
@@ -147,15 +148,34 @@ def create_app(
             if settings.snmp_trap_communities
             else None
         )
-        if settings.snmp_trap_port and communities:
+        try:
+            trap_v3 = snmp_trap.parse_v3_users(
+                settings.snmp_trap_v3_users.get_secret_value()
+                if settings.snmp_trap_v3_users
+                else None
+            )
+            trap_fwd = snmp_trap.parse_forwards(
+                settings.snmp_trap_forward.get_secret_value()
+                if settings.snmp_trap_forward
+                else None,
+                settings.snmp_trap_port,
+            )
+        except ValueError as exc:
+            log.error("%s: no trap receiver", exc)
+            trap_v3, trap_fwd = [], []
+            communities = []
+        if settings.snmp_trap_port and (communities or trap_v3):
             app.state.trap_receiver = snmp_trap.Receiver(
-                engine, communities, settings.snmp_trap_bind, settings.snmp_trap_port
+                engine,
+                communities,
+                settings.snmp_trap_bind,
+                settings.snmp_trap_port,
+                trap_v3,
+                trap_fwd,
             )
             tasks.append(asyncio.create_task(app.state.trap_receiver.run()))
         elif settings.snmp_trap_port:
-            log.warning(
-                "JANUS_SNMP_TRAP_PORT is set without JANUS_SNMP_TRAP_COMMUNITIES: no receiver"
-            )
+            log.warning("JANUS_SNMP_TRAP_PORT is set without communities or v3 users: no receiver")
         if settings.monitoring_enabled:
             tasks.append(asyncio.create_task(app.state.check_engine.run()))
             tasks.append(asyncio.create_task(app.state.dispatcher.run()))
