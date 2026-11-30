@@ -69,6 +69,8 @@ class Message:
             label = "TEST"
         if self.event == "workflow":
             label = "WORKFLOW"
+        if self.event == "lan_new":
+            label = "NEW DEVICE"
         return f"[{label}] {self.node} / {self.check}"
 
     @property

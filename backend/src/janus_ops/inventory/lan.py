@@ -31,8 +31,10 @@ from janus_ops import audit, heartbeat
 from janus_ops.admin.common import record
 from janus_ops.auth.deps import require_permission
 from janus_ops.auth.sessions import Session
-from janus_ops.inventory import lan_probe
+from janus_ops.inventory import lan_probe, oui
 from janus_ops.inventory.discovery import _reverse as reverse_dns
+from janus_ops.monitoring import notify
+from janus_ops.vault import Vault
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/lan", tags=["inventory"])
@@ -240,6 +242,93 @@ async def run_subnet(engine: AsyncEngine, subnet_id: uuid.UUID, cidr: str) -> Ou
     return outcome
 
 
+def _vendor_label(mac: str) -> str:
+    return oui.vendor(mac) or ("random MAC" if oui.is_random(mac) else "unknown vendor")
+
+
+NOTIFY_INTERVAL_S = 30
+NOTIFY_MAX_LINES = 10
+
+NEW_DEVICES = (
+    "SELECT h.ip, h.mac, h.hostname, s.name AS subnet, e.at FROM lan_event e"
+    " JOIN lan_host h ON h.id = e.host_id LEFT JOIN lan_subnet s ON s.id = h.subnet_id"
+    " WHERE e.kind = 'new' AND e.at > :after AND e.at <= :upto"
+    # the first sweep of a network finds everything "new": that is not news (its events carry the
+    # same instant as its first scan row)
+    " AND e.at > coalesce((SELECT min(sc.at) FROM lan_scan sc WHERE sc.subnet_id = h.subnet_id),"
+    " e.at)"
+    " ORDER BY e.at, CAST(h.ip AS inet)"
+)
+
+
+async def notify_new(engine: AsyncEngine, vault: Vault) -> int:
+    """Tells the configured channel about devices seen for the first time since the last call.
+
+    Runs in the app (it holds the vault), whatever process sweeps. `lan_settings.notified_until` is
+    the watermark: it moves only once the message was delivered, so a failing channel is retried;
+    with no channel chosen it just follows the clock, so choosing one later does not replay history.
+    Returns how many devices were reported.
+    """
+    async with engine.begin() as conn:
+        row = (
+            await conn.execute(
+                text(
+                    "SELECT s.notified_until, now() AS now, c.id AS channel_id, c.kind, c.config,"
+                    " c.secret_ciphertext, c.secret_nonce, c.secret_dek"
+                    " FROM lan_settings s LEFT JOIN notification_channel c"
+                    " ON c.id = s.notify_channel_id AND c.enabled"
+                )
+            )
+        ).one()
+        if row.channel_id is None or row.notified_until is None:
+            await conn.execute(text("UPDATE lan_settings SET notified_until = :n"), {"n": row.now})
+            return 0
+        hosts = (
+            await conn.execute(text(NEW_DEVICES), {"after": row.notified_until, "upto": row.now})
+        ).all()
+    if hosts:
+        lines = [
+            f"{h.ip}  {h.mac}  {_vendor_label(h.mac)}" + (f"  {h.hostname}" if h.hostname else "")
+            for h in hosts[:NOTIFY_MAX_LINES]
+        ]
+        if len(hosts) > NOTIFY_MAX_LINES:
+            lines.append(f"... and {len(hosts) - NOTIFY_MAX_LINES} more")
+        message = notify.Message(
+            event="lan_new",
+            state="warn",
+            node=hosts[0].subnet or "network",
+            check="new device",
+            output="\n".join(lines),
+        )
+        try:
+            await notify.deliver(vault, row, message, str(row.channel_id))
+        except Exception:  # kept for the next round: the watermark does not move
+            log.warning("new device notification failed", exc_info=True)
+            return 0
+    async with engine.begin() as conn:
+        await conn.execute(text("UPDATE lan_settings SET notified_until = :n"), {"n": row.now})
+        if hosts:
+            await audit.append(
+                conn,
+                action="inventory.lan_new_notified",
+                actor_name="system",
+                target_type="lan",
+                target_id=hosts[0].subnet or "network",
+                payload={"devices": len(hosts), "channel": str(row.channel_id)},
+            )
+    return len(hosts)
+
+
+async def notify_loop(engine: AsyncEngine, vault: Vault) -> None:
+    await asyncio.sleep(60)
+    while True:
+        try:
+            await notify_new(engine, vault)
+        except Exception:
+            log.exception("new device notification round failed")
+        await asyncio.sleep(NOTIFY_INTERVAL_S)
+
+
 async def run_due(engine: AsyncEngine) -> int:
     """Sweeps the subnets that are due, or that a person asked to sweep now; returns how many."""
     async with engine.begin() as conn:
@@ -385,6 +474,8 @@ class HostOut(BaseModel):
     id: str
     ip: str
     mac: str
+    vendor: str | None = None
+    random_mac: bool = False
     hostname: str | None
     label: str | None
     subnet: str | None
@@ -406,6 +497,7 @@ class EventOut(BaseModel):
     host_id: str
     ip: str
     mac: str
+    vendor: str | None = None
     hostname: str | None
     label: str | None
 
@@ -432,6 +524,7 @@ class PointOut(BaseModel):
 
 class SettingsModel(BaseModel):
     retention_days: int = Field(ge=1, le=730)
+    notify_channel_id: uuid.UUID | None = None  # told about each new device
 
 
 class HostPatch(BaseModel):
@@ -591,7 +684,9 @@ async def list_hosts(
             .mappings()
             .all()
         )
-    return [HostOut(**r) for r in rows]
+    return [
+        HostOut(**r, vendor=oui.vendor(r["mac"]), random_mac=oui.is_random(r["mac"])) for r in rows
+    ]
 
 
 @router.patch("/hosts/{host_id}", status_code=204, responses={404: {}})
@@ -662,7 +757,7 @@ async def list_events(
             .mappings()
             .all()
         )
-    return [EventOut(**r) for r in rows]
+    return [EventOut(**r, vendor=oui.vendor(r["mac"])) for r in rows]
 
 
 @router.get("/hosts/{host_id}/history", response_model=HistoryOut, responses={404: {}})
@@ -717,7 +812,7 @@ async def host_history(
         end=end,
         segments=[SegmentOut(start=s.start, end=s.end, online=s.online) for s in segments],
         uptime_pct=round(100 * up / known, 1) if known else None,
-        events=[EventOut(**e) for e in reversed(events)],
+        events=[EventOut(**e, vendor=oui.vendor(e["mac"])) for e in reversed(events)],
         siblings=[dict(s) for s in siblings],
     )
 
@@ -746,18 +841,40 @@ async def activity(
     return [PointOut(t=int(r.ts), v=int(r.total)) for r in rows]
 
 
+@router.get("/channels")
+async def list_channels(request: Request, session: Manager) -> list[dict[str, str]]:
+    """Enabled notification channels a person may choose for new-device alerts (names only)."""
+    async with request.app.state.engine.connect() as conn:
+        rows = await conn.execute(
+            text(
+                "SELECT id::text, name, kind FROM notification_channel WHERE enabled ORDER BY name"
+            )
+        )
+    return [{"id": r.id, "name": r.name, "kind": r.kind} for r in rows]
+
+
 @router.get("/settings", response_model=SettingsModel)
 async def get_settings(request: Request, session: Manager) -> SettingsModel:
     async with request.app.state.engine.connect() as conn:
-        days = await conn.scalar(text("SELECT retention_days FROM lan_settings"))
-    return SettingsModel(retention_days=days or 90)
+        row = (
+            await conn.execute(text("SELECT retention_days, notify_channel_id FROM lan_settings"))
+        ).first()
+    return SettingsModel(
+        retention_days=row.retention_days if row else 90,
+        notify_channel_id=row.notify_channel_id if row else None,
+    )
 
 
 @router.put("/settings", status_code=204)
 async def put_settings(body: SettingsModel, request: Request, session: Manager) -> Response:
     async with request.app.state.engine.begin() as conn:
+        if body.notify_channel_id is not None and not await conn.scalar(
+            text("SELECT 1 FROM notification_channel WHERE id = :c"), {"c": body.notify_channel_id}
+        ):
+            raise HTTPException(422, "channel_not_found")
         await conn.execute(
-            text("UPDATE lan_settings SET retention_days = :d"), {"d": body.retention_days}
+            text("UPDATE lan_settings SET retention_days = :d, notify_channel_id = :c"),
+            {"d": body.retention_days, "c": body.notify_channel_id},
         )
     await record(
         request,
@@ -765,6 +882,9 @@ async def put_settings(body: SettingsModel, request: Request, session: Manager) 
         "inventory.lan_settings",
         "lan",
         "retention",
-        {"retention_days": body.retention_days},
+        {
+            "retention_days": body.retention_days,
+            "notify_channel_id": str(body.notify_channel_id) if body.notify_channel_id else None,
+        },
     )
     return Response(status_code=204)

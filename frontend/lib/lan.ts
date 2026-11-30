@@ -23,6 +23,8 @@ export type LanHost = {
   id: string;
   ip: string;
   mac: string;
+  vendor: string | null;
+  random_mac: boolean;
   hostname: string | null;
   label: string | null;
   subnet: string | null;
@@ -111,5 +113,5 @@ export function bars(segments: LanSegment[], start: string, end: string): Bar[] 
 export function matches(h: LanHost, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  return [h.ip, h.mac, h.hostname, h.label, h.subnet, h.node_name].some((v) => v?.toLowerCase().includes(q));
+  return [h.ip, h.mac, h.vendor, h.hostname, h.label, h.subnet, h.node_name].some((v) => v?.toLowerCase().includes(q));
 }

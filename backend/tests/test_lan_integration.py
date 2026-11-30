@@ -130,7 +130,10 @@ def test_label_retention_and_forgetting_a_host(admin: TestClient) -> None:
     )
     assert admin.get("/api/v1/lan/hosts?status=online").json()[0]["label"] == "printer"
 
-    assert admin.get("/api/v1/lan/settings").json() == {"retention_days": 90}
+    assert admin.get("/api/v1/lan/settings").json() == {
+        "retention_days": 90,
+        "notify_channel_id": None,
+    }
     assert admin.put("/api/v1/lan/settings", json={"retention_days": 0}).status_code == 422
     assert admin.put("/api/v1/lan/settings", json={"retention_days": 30}).status_code == 204
 
@@ -196,3 +199,68 @@ def test_scanner_and_trap_receiver_report_through_the_heartbeat(admin: TestClien
     run_sql("UPDATE service_heartbeat SET seen_at = now() - interval '5 minutes'")  # stopped
     assert admin.get("/api/v1/lan/scanner").json()["running"] is False
     assert admin.get("/api/v1/snmp-traps/status").json()["enabled"] is False
+
+
+def test_new_devices_are_notified_but_not_the_first_sweep(
+    admin: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from janus_ops.monitoring import notify
+
+    sent: list[notify.Message] = []
+    fail = {"on": False}
+
+    async def fake_deliver(vault: object, channel: object, m: notify.Message, cid: str) -> None:
+        if fail["on"]:
+            raise notify.SendError("boom")
+        sent.append(m)
+
+    monkeypatch.setattr(notify, "deliver", fake_deliver)
+    r = admin.post(
+        "/api/v1/lan/subnets",
+        json={"name": "lab", "cidr": "192.168.88.5/24", "interval_minutes": 5},
+    )
+    assert r.status_code == 201, r.text
+    sid = r.json()["id"]
+    [(cid,)] = run_sql(
+        "INSERT INTO notification_channel (name, kind, config) VALUES ('lan-test', 'webhook', "
+        "'{}'::jsonb) RETURNING id"
+    )
+    assert (
+        admin.put(
+            "/api/v1/lan/settings", json={"retention_days": 30, "notify_channel_id": str(cid)}
+        ).status_code
+        == 204
+    )
+    assert admin.get("/api/v1/lan/settings").json()["notify_channel_id"] == str(cid)
+    assert (
+        admin.put(
+            "/api/v1/lan/settings",
+            json={"retention_days": 30, "notify_channel_id": str(uuid.uuid4())},
+        ).status_code
+        == 422
+    )
+
+    async def tick() -> int:
+        engine = create_async_engine(DB_URL)
+        try:
+            return await lan.notify_new(engine, object())  # type: ignore[arg-type]
+        finally:
+            await engine.dispose()
+
+    run_sql("UPDATE lan_settings SET notified_until = NULL")
+    assert asyncio.run(tick()) == 0  # arms the watermark
+    sweep(sid, {"192.168.88.10": "aa:bb:cc:88:00:01"})  # first sweep of the network
+    assert asyncio.run(tick()) == 0 and not sent
+    sweep(sid, {"192.168.88.10": "aa:bb:cc:88:00:01", "192.168.88.11": "da:a1:19:88:00:02"})
+    fail["on"] = True
+    assert asyncio.run(tick()) == 0 and not sent  # delivery failed: kept for the next round
+    fail["on"] = False
+    assert asyncio.run(tick()) == 1
+    [m] = sent
+    assert m.title == "[NEW DEVICE] lab / new device"
+    assert "192.168.88.11" in m.output and "random MAC" in m.output
+    assert "192.168.88.10" not in m.output
+    assert asyncio.run(tick()) == 0 and len(sent) == 1  # reported once
+    hosts = {h["mac"]: h for h in admin.get("/api/v1/lan/hosts").json()}
+    assert hosts["da:a1:19:88:00:02"]["random_mac"] is True
+    assert hosts["aa:bb:cc:88:00:01"]["vendor"] is None

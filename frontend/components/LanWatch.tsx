@@ -2,12 +2,14 @@
 
 import { Pencil, Play, Plus, Radar, Server, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from "react";
 
 import { LineChart } from "@/components/LineChart";
+import { SortTh } from "@/components/SortTh";
 import { Alert, Button, Card, Field, Loading, Modal, Select, Spinner, TextInput } from "@/components/ui";
 import { api, message, useResource } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { type Getters, useSortedRows } from "@/lib/sort";
 import {
   KIND_LABEL,
   type LanEvent,
@@ -50,6 +52,47 @@ function usePolling(reload: () => void, ms = POLL_MS) {
     return () => clearInterval(timer);
   }, [reload, ms]);
 }
+
+// Same look as the other tables of the console (Proxmox, inventory): a framed box, a grey header
+// with sortable columns, compact rows.
+const TABLE_BOX = "overflow-x-auto rounded-lg border border-line bg-surface";
+const THEAD = "bg-elevated text-left text-fg-secondary";
+const TH = "px-2 py-2 font-semibold";
+
+function Toolbar({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <h2 className="mr-auto text-xs font-semibold uppercase tracking-wider text-fg-muted">{title}</h2>
+      {children}
+    </div>
+  );
+}
+
+const HOST_SORT: Getters<LanHost> = {
+  state: (h) => h.online,
+  ip: (h) => h.ip,
+  mac: (h) => h.mac,
+  name: (h) => displayName(h),
+  network: (h) => h.subnet,
+  for: (h) => Date.now() - Date.parse(h.since), // shortest first when ascending
+  seen: (h) => Date.parse(h.last_seen),
+};
+const EVENT_SORT: Getters<LanEvent> = {
+  time: (e) => Date.parse(e.at),
+  change: (e) => KIND_LABEL[e.kind],
+  ip: (e) => e.ip,
+  mac: (e) => e.mac,
+  detail: (e) => displayName(e),
+};
+const SUBNET_SORT: Getters<LanSubnet> = {
+  name: (s) => s.name,
+  cidr: (s) => s.cidr,
+  every: (s) => s.interval_minutes,
+  up: (s) => s.hosts_online,
+  sweep: (s) => (s.last_run_at ? Date.parse(s.last_run_at) : null),
+};
+const NO_EVENTS: LanEvent[] = [];
+const NO_SUBNETS: LanSubnet[] = [];
 
 function Dot({ online }: { online: boolean }) {
   return (
@@ -265,6 +308,7 @@ function Hosts({ subnets, manage }: { subnets: LanSubnet[]; manage: boolean }) {
     () => (hosts.data ?? []).filter((h) => matches(h, query) && (inventory === "all" || (inventory === "in") === !!h.node_id)),
     [hosts.data, query, inventory],
   );
+  const { sorted, sort, toggle } = useSortedRows(shown, HOST_SORT);
   const up = (hosts.data ?? []).filter((h) => h.online).length;
 
   return (
@@ -272,10 +316,9 @@ function Hosts({ subnets, manage }: { subnets: LanSubnet[]; manage: boolean }) {
       <Card>
         <Activity subnetId={subnetId} />
       </Card>
-      <Card
-        title={`Hosts · ${up} up of ${hosts.data?.length ?? 0} · ${(hosts.data ?? []).filter((h) => h.node_id).length} in the inventory`}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
+      <div className="space-y-2">
+        <Toolbar title={`Hosts · ${up} up of ${hosts.data?.length ?? 0} · ${(hosts.data ?? []).filter((h) => h.node_id).length} in the inventory`}>
+          <>
             <TextInput value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search address, MAC, name…" aria-label="Search" className="!w-56" />
             <Select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className="!w-auto" aria-label="State">
               <option value="all">All</option>
@@ -295,9 +338,8 @@ function Hosts({ subnets, manage }: { subnets: LanSubnet[]; manage: boolean }) {
                 </option>
               ))}
             </Select>
-          </div>
-        }
-      >
+          </>
+        </Toolbar>
         {hosts.error && <Alert>{hosts.error}</Alert>}
         {hosts.loading && !hosts.data && <Loading />}
         {hosts.data && shown.length === 0 && (
@@ -314,35 +356,38 @@ function Hosts({ subnets, manage }: { subnets: LanSubnet[]; manage: boolean }) {
           </p>
         )}
         {shown.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="text-[11px] uppercase text-fg-muted">
+          <div className={TABLE_BOX}>
+            <table className="w-full text-xs">
+              <thead className={THEAD}>
                 <tr>
-                  <th className="py-1 pr-3 font-medium">State</th>
-                  <th className="py-1 pr-3 font-medium">Address</th>
-                  <th className="py-1 pr-3 font-medium">MAC</th>
-                  <th className="py-1 pr-3 font-medium">Name</th>
-                  <th className="py-1 pr-3 font-medium">Network</th>
-                  <th className="py-1 pr-3 font-medium">For</th>
-                  <th className="py-1 font-medium">Last seen</th>
+                  <SortTh label="State" col="state" sort={sort} onSort={toggle} className={TH} />
+                  <SortTh label="Address" col="ip" sort={sort} onSort={toggle} className={TH} />
+                  <SortTh label="MAC" col="mac" sort={sort} onSort={toggle} className={TH} />
+                  <SortTh label="Name" col="name" sort={sort} onSort={toggle} className={TH} />
+                  <SortTh label="Network" col="network" sort={sort} onSort={toggle} className={TH} />
+                  <SortTh label="For" col="for" sort={sort} onSort={toggle} className={TH} />
+                  <SortTh label="Last seen" col="seen" sort={sort} onSort={toggle} className={TH} />
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {shown.map((h) => (
+                {sorted.map((h) => (
                   <tr key={h.id} onClick={() => setOpen(h)} className={`cursor-pointer transition-colors hover:bg-elevated/50 ${h.online ? "" : "text-fg-muted"}`}>
-                    <td className="py-1.5 pr-3">
+                    <td className="px-2 py-2">
                       <span className="flex items-center gap-2">
                         <Dot online={h.online} />
                         <span className="text-xs">{h.online ? "up" : "down"}</span>
                       </span>
                     </td>
-                    <td className="py-1.5 pr-3 font-mono text-xs">
+                    <td className="px-2 py-2 font-mono text-xs">
                       <button type="button" onClick={() => setOpen(h)} className="hover:underline focus-visible:underline">
                         {h.ip}
                       </button>
                     </td>
-                    <td className="py-1.5 pr-3 font-mono text-xs">
+                    <td className="px-2 py-2 font-mono text-xs">
                       {h.mac}
+                      {(h.vendor || h.random_mac) && (
+                        <div className="font-sans text-[11px] text-fg-muted">{h.vendor ?? "random MAC"}</div>
+                      )}
                       {h.macs_on_ip > 1 && (
                         <span className="ml-2 rounded bg-warn/15 px-1 py-0.5 text-[10px] font-medium text-warn" title="This address has answered from several MACs">
                           {h.macs_on_ip} MACs
@@ -354,7 +399,7 @@ function Hosts({ subnets, manage }: { subnets: LanSubnet[]; manage: boolean }) {
                         </span>
                       )}
                     </td>
-                    <td className="py-1.5 pr-3">
+                    <td className="px-2 py-2">
                       {displayName(h) ?? <span className="text-fg-muted">—</span>}
                       {h.node_id && (
                         <span className="ml-2">
@@ -362,16 +407,16 @@ function Hosts({ subnets, manage }: { subnets: LanSubnet[]; manage: boolean }) {
                         </span>
                       )}
                     </td>
-                    <td className="py-1.5 pr-3 text-xs">{h.subnet ?? "—"}</td>
-                    <td className="whitespace-nowrap py-1.5 pr-3 text-xs">{ago(h.since)}</td>
-                    <td className="whitespace-nowrap py-1.5 font-mono text-[11px] text-fg-muted">{when(h.last_seen)}</td>
+                    <td className="px-2 py-2 text-xs">{h.subnet ?? "—"}</td>
+                    <td className="whitespace-nowrap px-2 py-2 text-xs">{ago(h.since)}</td>
+                    <td className="whitespace-nowrap px-2 py-2 font-mono text-[11px] text-fg-muted">{when(h.last_seen)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         )}
-      </Card>
+      </div>
       {open && <HostDetail host={open} manage={manage} onClose={() => setOpen(null)} onChanged={hosts.reload} />}
     </div>
   );
@@ -383,11 +428,11 @@ function Events() {
   const [hours, setHours] = useState("168");
   const events = useResource<LanEvent[]>(`/lan/events?hours=${hours}&limit=500${kind ? `&kind=${kind}` : ""}`);
   usePolling(events.reload);
+  const { sorted, sort, toggle } = useSortedRows(events.data ?? NO_EVENTS, EVENT_SORT);
   return (
-    <Card
-      title="Changes"
-      actions={
-        <div className="flex items-center gap-2">
+    <div className="space-y-2">
+      <Toolbar title="Changes">
+        <>
           <Select value={kind} onChange={(e) => setKind(e.target.value)} className="!w-auto" aria-label="Kind of change">
             <option value="">All changes</option>
             {(Object.keys(KIND_LABEL) as LanEventKind[]).map((k) => (
@@ -403,33 +448,33 @@ function Events() {
               </option>
             ))}
           </Select>
-        </div>
-      }
-    >
+        </>
+      </Toolbar>
       {events.error && <Alert>{events.error}</Alert>}
       {events.loading && !events.data && <Loading />}
       {events.data?.length === 0 && <p className="text-sm text-fg-muted">No change in this period.</p>}
       {events.data && events.data.length > 0 && (
-        <table className="w-full text-left text-sm">
-          <thead className="text-[11px] uppercase text-fg-muted">
-            <tr>
-              <th className="py-1 pr-3 font-medium">Time</th>
-              <th className="py-1 pr-3 font-medium">Change</th>
-              <th className="py-1 pr-3 font-medium">Address</th>
-              <th className="py-1 pr-3 font-medium">MAC</th>
-              <th className="py-1 font-medium">Detail</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-line">
-            {events.data.map((e) => (
+        <div className={TABLE_BOX}>
+          <table className="w-full text-xs">
+            <thead className={THEAD}>
+              <tr>
+                <SortTh label="Time" col="time" sort={sort} onSort={toggle} className={TH} />
+                <SortTh label="Change" col="change" sort={sort} onSort={toggle} className={TH} />
+                <SortTh label="Address" col="ip" sort={sort} onSort={toggle} className={TH} />
+                <SortTh label="MAC" col="mac" sort={sort} onSort={toggle} className={TH} />
+                <SortTh label="Detail" col="detail" sort={sort} onSort={toggle} className={TH} />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {sorted.map((e) => (
               <tr key={e.id}>
-                <td className="whitespace-nowrap py-1.5 pr-3 font-mono text-[11px] text-fg-muted">{when(e.at)}</td>
-                <td className="py-1.5 pr-3">
+                <td className="whitespace-nowrap px-2 py-2 font-mono text-[11px] text-fg-muted">{when(e.at)}</td>
+                <td className="px-2 py-2">
                   <KindBadge kind={e.kind} />
                 </td>
-                <td className="py-1.5 pr-3 font-mono text-xs">{e.ip}</td>
-                <td className="py-1.5 pr-3 font-mono text-xs">{e.mac}</td>
-                <td className="py-1.5 text-xs text-fg-muted">
+                <td className="px-2 py-2 font-mono text-xs">{e.ip}</td>
+                <td className="px-2 py-2 font-mono text-xs">{e.mac}</td>
+                <td className="px-2 py-2 text-xs text-fg-muted">
                   {displayName(e)}
                   {e.prev && (
                     <span className="ml-2 font-mono">
@@ -439,10 +484,11 @@ function Events() {
                 </td>
               </tr>
             ))}
-          </tbody>
-        </table>
+            </tbody>
+          </table>
+        </div>
       )}
-    </Card>
+    </div>
   );
 }
 
@@ -597,17 +643,20 @@ function ScanDialog({ onClose, onDone }: { onClose: () => void; onDone: () => vo
 }
 
 function Retention() {
-  const settings = useResource<{ retention_days: number }>("/lan/settings");
+  const settings = useResource<{ retention_days: number; notify_channel_id: string | null }>("/lan/settings");
+  const channels = useResource<{ id: string; name: string; kind: string }[]>("/lan/channels");
   const [days, setDays] = useState("");
+  const [channel, setChannel] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const value = days || String(settings.data?.retention_days ?? "");
+  const channelValue = channel ?? settings.data?.notify_channel_id ?? "";
 
   async function save(e: FormEvent) {
     e.preventDefault();
     setError(null);
     setSaved(false);
-    const r = await api("/lan/settings", { method: "PUT", body: { retention_days: Number(value) } });
+    const r = await api("/lan/settings", { method: "PUT", body: { retention_days: Number(value), notify_channel_id: channelValue || null } });
     if (!r.ok) return setError(message(r.code));
     setSaved(true);
     settings.reload();
@@ -619,6 +668,18 @@ function Retention() {
         <div className="w-48">
           <Field label="Keep the history for (days)" hint="Older changes, and hosts not seen since, are deleted.">
             <TextInput type="number" min={1} max={730} value={value} onChange={(e) => setDays(e.target.value)} />
+          </Field>
+        </div>
+        <div className="w-64">
+          <Field label="Tell a channel about new devices" hint="Sent when a sweep sees a device for the first time (not on the first sweep of a network).">
+            <Select value={channelValue} onChange={(e) => setChannel(e.target.value)}>
+              <option value="">Nobody</option>
+              {(channels.data ?? []).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.kind})
+                </option>
+              ))}
+            </Select>
           </Field>
         </div>
         <Button type="submit" disabled={!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 730}>
@@ -654,23 +715,22 @@ function Networks({ subnets, manage }: { subnets: ReturnType<typeof useResource<
     subnets.reload();
   }
 
+  const { sorted, sort, toggle } = useSortedRows(subnets.data ?? NO_SUBNETS, SUBNET_SORT);
   return (
     <div className="space-y-4">
-      <Card
-        title="Networks"
-        actions={
-          manage && (
-            <div className="flex gap-2">
+      <div className="space-y-2">
+        <Toolbar title="Networks">
+          {manage && (
+            <>
               <Button onClick={() => setScanning(true)}>
                 <Radar className="h-3.5 w-3.5" aria-hidden /> Scan a network now
               </Button>
               <Button variant="primary" onClick={() => setEditing("new")}>
                 <Plus className="h-3.5 w-3.5" aria-hidden /> Watch a network
               </Button>
-            </div>
-          )
-        }
-      >
+            </>
+          )}
+        </Toolbar>
         {notice && <Alert kind={notice.kind === "ok" ? "ok" : "error"}>{notice.text}</Alert>}
         {subnets.error && <Alert>{subnets.error}</Alert>}
         {subnets.data?.length === 0 && (
@@ -680,65 +740,67 @@ function Networks({ subnets, manage }: { subnets: ReturnType<typeof useResource<
           </p>
         )}
         {subnets.data && subnets.data.length > 0 && (
-          <table className="w-full text-left text-sm">
-            <thead className="text-[11px] uppercase text-fg-muted">
-              <tr>
-                <th className="py-1 pr-3 font-medium">Name</th>
-                <th className="py-1 pr-3 font-medium">Network</th>
-                <th className="py-1 pr-3 font-medium">Every</th>
-                <th className="py-1 pr-3 font-medium">Up</th>
-                <th className="py-1 pr-3 font-medium">Last sweep</th>
-                <th className="py-1" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {subnets.data.map((s) => (
-                <tr key={s.id} className={s.enabled ? "" : "text-fg-muted"}>
-                  <td className="py-1.5 pr-3">
-                    {s.name}
-                    {!s.enabled && <span className="ml-2 text-[11px]">paused</span>}
-                  </td>
-                  <td className="py-1.5 pr-3 font-mono text-xs">{s.cidr}</td>
-                  <td className="py-1.5 pr-3 text-xs">{intervalLabel(s.interval_minutes)}</td>
-                  <td className="py-1.5 pr-3 text-xs">
-                    {s.hosts_online} / {s.hosts_total}
-                  </td>
-                  <td className="py-1.5 pr-3 text-xs">
-                    {s.sweeping || s.requested ? (
-                      <div className="flex items-center gap-1.5 text-primary">
-                        <Spinner className="!h-3 !w-3" /> {s.requested ? "Waiting for the scanner…" : "Sweeping now…"}
-                      </div>
-                    ) : (
-                      <div className="font-mono text-[11px] text-fg-muted">{when(s.last_run_at)}</div>
-                    )}
-                    {s.last_error && <div className="max-w-md text-warn">{message(s.last_error)}</div>}
-                    {!s.last_error && !s.sweeping && !s.requested && s.last_found !== null && (
-                      <div className="text-fg-muted">
-                        {s.last_found} up{s.last_new ? `, ${s.last_new} new` : ""}
-                      </div>
-                    )}
-                  </td>
-                  <td className="py-1.5 text-right">
-                    {manage && (
-                      <span className="inline-flex gap-1">
-                        <Button aria-label={`Sweep ${s.name} now`} title="Sweep now" disabled={busy === s.id || s.sweeping || s.requested} onClick={() => void scan(s)}>
-                          <Play className="h-3.5 w-3.5" aria-hidden /> {s.sweeping || s.requested ? "Sweeping…" : "Sweep now"}
-                        </Button>
-                        <Button aria-label={`Edit ${s.name}`} onClick={() => setEditing(s)}>
-                          <Pencil className="h-3.5 w-3.5" aria-hidden />
-                        </Button>
-                        <Button variant="danger" aria-label={`Remove ${s.name}`} onClick={() => void remove(s)}>
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                        </Button>
-                      </span>
-                    )}
-                  </td>
+          <div className={TABLE_BOX}>
+            <table className="w-full text-xs">
+              <thead className={THEAD}>
+                <tr>
+                  <SortTh label="Name" col="name" sort={sort} onSort={toggle} className={TH} />
+                  <SortTh label="Network" col="cidr" sort={sort} onSort={toggle} className={TH} />
+                  <SortTh label="Every" col="every" sort={sort} onSort={toggle} className={TH} />
+                  <SortTh label="Up" col="up" sort={sort} onSort={toggle} className={TH} />
+                  <SortTh label="Last sweep" col="sweep" sort={sort} onSort={toggle} className={TH} />
+                  <th className={`${TH} text-right`}>Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {sorted.map((s) => (
+                  <tr key={s.id} className={s.enabled ? "" : "text-fg-muted"}>
+                    <td className="px-2 py-2">
+                      {s.name}
+                      {!s.enabled && <span className="ml-2 text-[11px]">paused</span>}
+                    </td>
+                    <td className="px-2 py-2 font-mono text-xs">{s.cidr}</td>
+                    <td className="px-2 py-2 text-xs">{intervalLabel(s.interval_minutes)}</td>
+                    <td className="px-2 py-2 text-xs">
+                      {s.hosts_online} / {s.hosts_total}
+                    </td>
+                    <td className="px-2 py-2 text-xs">
+                      {s.sweeping || s.requested ? (
+                        <div className="flex items-center gap-1.5 text-primary">
+                          <Spinner className="!h-3 !w-3" /> {s.requested ? "Waiting for the scanner…" : "Sweeping now…"}
+                        </div>
+                      ) : (
+                        <div className="font-mono text-[11px] text-fg-muted">{when(s.last_run_at)}</div>
+                      )}
+                      {s.last_error && <div className="max-w-md text-warn">{message(s.last_error)}</div>}
+                      {!s.last_error && !s.sweeping && !s.requested && s.last_found !== null && (
+                        <div className="text-fg-muted">
+                          {s.last_found} up{s.last_new ? `, ${s.last_new} new` : ""}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-2 py-2 text-right">
+                      {manage && (
+                        <span className="inline-flex gap-1">
+                          <Button aria-label={`Sweep ${s.name} now`} title="Sweep now" disabled={busy === s.id || s.sweeping || s.requested} onClick={() => void scan(s)}>
+                            <Play className="h-3.5 w-3.5" aria-hidden /> {s.sweeping || s.requested ? "Sweeping…" : "Sweep now"}
+                          </Button>
+                          <Button aria-label={`Edit ${s.name}`} onClick={() => setEditing(s)}>
+                            <Pencil className="h-3.5 w-3.5" aria-hidden />
+                          </Button>
+                          <Button variant="danger" aria-label={`Remove ${s.name}`} onClick={() => void remove(s)}>
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                          </Button>
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
-      </Card>
+      </div>
       {manage && <Retention />}
       {scanning && <ScanDialog onClose={() => setScanning(false)} onDone={subnets.reload} />}
       {editing && <SubnetDialog subnet={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={subnets.reload} />}
