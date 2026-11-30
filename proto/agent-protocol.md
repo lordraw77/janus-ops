@@ -125,7 +125,7 @@ binary frames). Binary WebSocket frames: `[type: 1 byte][stream id: 4 bytes big-
 |---|---|---|
 | 1 `OPEN` | server → agent | JSON `{"kind": "docker"}`, `{"kind": "exec", "argv": [...], "timeout_s": 60}` `{"kind": "pty", "cols": 80, "rows": 24}` or `{"kind": "update", "version", "sha256", "signature", "size"}` |
 | 4 `OPEN_OK` | agent → server | — |
-| 5 `OPEN_FAIL` | agent → server | reason: `docker_not_allowed`, `exec_not_allowed`, `pty_not_allowed`, `update_not_configured`, `bad_signature`, `not_newer`, `update_unavailable`, `docker_unavailable`, `exec_unavailable`, `pty_unavailable`, `bad_request`, `unknown_kind`, `too_many_streams` |
+| 5 `OPEN_FAIL` | agent → server | reason: `docker_not_allowed`, `exec_not_allowed`, `pty_not_allowed`, `update_not_configured`, `bad_signature`, `not_newer`, `update_unavailable`, `docker_unavailable`, `exec_unavailable`, `pty_unavailable`, `pty_user_unavailable`, `bad_request`, `unknown_kind`, `too_many_streams` |
 | 2 `DATA` | both | bytes (at most 32 KiB per frame) |
 | 3 `CLOSE` | both | optional reason |
 | 6 `RESIZE` | server → agent | `pty` streams only: columns and rows, 2 bytes big-endian each |
@@ -143,10 +143,15 @@ payload is the reason: `exit:<code>`, `timeout` (`timeout_s`, default 60, at mos
 `output_limit`, or `server_gone`. At most 4 commands run at once. The server never sends input.
 
 Kind `pty` (F8, FR-83) starts a login shell (`/bin/bash`, else `/bin/sh`) on a pseudo-terminal, as the
-agent's user, only when the local policy has `allow_pty: true`. `cols` (10–500) and `rows` (5–200)
+agent's user (or as the local account named in `user`, see below), only when the local policy has `allow_pty: true`. `cols` (10–500) and `rows` (5–200)
 default to 80×24. `DATA` from the server is the keystrokes, `DATA` from the agent is the terminal
 output, `RESIZE` changes the window size. The agent closes the stream with `CLOSE` `exit:<code>` when
-the shell ends; a session lasts at most 8 hours, and at most 4 run at once. Idle timeout, recording
+the shell ends; a session lasts at most 8 hours, and at most 4 run at once. `user` (feature `pty_user`,
+announced in `hello.features`; the server sends it only to agents that announced it) names a local account
+(`^[a-z_][a-z0-9_-]{0,31}$`) the shell runs as, with that account's groups, home (or `/` if it has none)
+and `USER`/`LOGNAME`. Only an agent running as root can switch; for its own account no switch is needed.
+An unknown account, or a switch the agent may not do (and always on Windows), is `OPEN_FAIL`
+`pty_user_unavailable`. The unit has `NoNewPrivileges`, so the shell cannot `sudo` or `su` further. Idle timeout, recording
 and audit are the server's job (the same as for SSH terminals).
 
 Kind `update` (F8, FR-84, C8) replaces the agent binary. The agent accepts it only if its configuration

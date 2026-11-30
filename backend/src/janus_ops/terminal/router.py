@@ -80,6 +80,7 @@ async def terminal_ws(
     cols: Annotated[int, Query(ge=10, le=500)] = 80,
     rows: Annotated[int, Query(ge=5, le=200)] = 24,
     transport: Literal["ssh", "agent"] = "ssh",
+    as_user: Annotated[str | None, Query(max_length=32)] = None,  # agent only: local account
 ) -> None:
     await ws.accept()
     app = ws.app
@@ -107,7 +108,7 @@ async def terminal_ws(
     opened: Opened | None = None
     try:
         if transport == "agent":
-            return await _agent_session(ws, session, node_id, cols, rows, ip)
+            return await _agent_session(ws, session, node_id, cols, rows, ip, as_user or None)
         try:
             opened = await open_connection(
                 app.state.engine, app.state.vault, settings, str(node_id), actor
@@ -137,7 +138,13 @@ async def terminal_ws(
 
 
 async def _agent_session(
-    ws: WebSocket, session: Session, node_id: uuid.UUID, cols: int, rows: int, ip: str | None
+    ws: WebSocket,
+    session: Session,
+    node_id: uuid.UUID,
+    cols: int,
+    rows: int,
+    ip: str | None,
+    as_user: str | None = None,
 ) -> None:
     """Interactive shell through the agent: no SSH credential, the node's local policy decides."""
     app = ws.app
@@ -156,7 +163,7 @@ async def _agent_session(
         code = "pty_not_allowed"
     else:
         try:
-            process = await agent_pty.open_pty(app.state.agents, str(node_id), cols, rows)
+            process = await agent_pty.open_pty(app.state.agents, str(node_id), cols, rows, as_user)
         except agent_pty.PtyError as exc:
             code = exc.code
     if process is None or row is None:
@@ -169,7 +176,7 @@ async def _agent_session(
                 source_ip=ip,
                 target_type="node",
                 target_id=str(node_id),
-                payload={"reason": code, "transport": "agent"},
+                payload={"reason": code, "transport": "agent", "as_user": as_user},
             )
         return await _fail(ws, code, 4502)
     target = Target(
@@ -177,7 +184,7 @@ async def _agent_session(
         node_name=row.name,
         host=str(row.address),
         port=0,
-        username="agent",
+        username=as_user or "agent",
         credential_id="",
         credential_kind="",
         jump_host_id=None,

@@ -111,3 +111,43 @@ def test_pty_refused_by_the_agent_policy() -> None:
 
 def test_pty_needs_a_connected_agent() -> None:
     asyncio.run(_test_pty_needs_a_connected_agent())
+
+
+def _hub_features(mux: Mux, features: set[str]) -> object:
+    link = SimpleNamespace(mux=mux, features=frozenset(features))
+
+    class Hub:
+        def get(self, node_id: str) -> object:
+            return link
+
+    return Hub()
+
+
+async def _test_pty_user() -> None:
+    wire = Wire()
+    mux = Mux(wire.send)
+    # an agent that does not announce pty_user would ignore the field: refused, nothing sent
+    with pytest.raises(agent_pty.PtyError) as exc:
+        await agent_pty.open_pty(_hub_features(mux, set()), "n1", 80, 24, "deploy")  # type: ignore[arg-type]
+    assert exc.value.code == "agent_outdated" and not wire.sent
+    for bad in ("Root", "a b", "../x", "x" * 40, "-x"):
+        with pytest.raises(agent_pty.PtyError) as exc:
+            await agent_pty.open_pty(_hub_features(mux, {"pty_user"}), "n1", 80, 24, bad)  # type: ignore[arg-type]
+        assert exc.value.code == "invalid_user"
+    assert not wire.sent
+
+    async def agent() -> None:
+        await wire.first.wait()
+        _, sid = struct.unpack(">BI", wire.sent[0][:5])
+        mux.dispatch(frame(OPEN_OK, sid, b""))
+
+    task = asyncio.create_task(agent())
+    process = await agent_pty.open_pty(_hub_features(mux, {"pty_user"}), "n1", 80, 24, "deploy")  # type: ignore[arg-type]
+    await task
+    assert json.loads(wire.sent[0][5:]) == {"kind": "pty", "cols": 80, "rows": 24, "user": "deploy"}
+    process.close()
+    await asyncio.sleep(0)
+
+
+def test_pty_user() -> None:
+    asyncio.run(_test_pty_user())

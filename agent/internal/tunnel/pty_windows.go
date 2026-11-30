@@ -149,6 +149,9 @@ func (m *mux) startPTY(ctx context.Context, id uint32, req openRequest) error {
 	if !m.policy.AllowPTY {
 		return m.refuse(ctx, id, "pty_not_allowed") // local policy (C9)
 	}
+	if req.User != "" {
+		return m.refuse(ctx, id, "pty_user_unavailable") // no user switch on Windows
+	}
 	cols, rows := req.Cols, req.Rows
 	if cols == 0 {
 		cols = ptyDefaultCols

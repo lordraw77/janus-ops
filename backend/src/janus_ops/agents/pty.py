@@ -8,7 +8,9 @@ uses for an SSH process, so both transports share one session loop.
 
 import asyncio
 import contextlib
+import re
 import struct
+from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -85,14 +87,29 @@ class AgentProcess:
         task.add_done_callback(self._tasks.discard)
 
 
-async def open_pty(hub: AgentHub, node_id: str, cols: int, rows: int) -> AgentProcess:
+USER_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
+
+
+async def open_pty(
+    hub: AgentHub, node_id: str, cols: int, rows: int, user: str | None = None
+) -> AgentProcess:
+    """`user` is the local account the shell runs as (the agent must run as root to switch).
+    An agent that did not announce `pty_user` would ignore the field and give a shell as its own
+    user, which is more than was asked: it is refused instead."""
     link = hub.get(node_id)
     if link is None:
         raise PtyError("agent_offline")
     if link.mux is None:
         raise PtyError("agent_outdated")
+    args: dict[str, Any] = {"cols": cols, "rows": rows}
+    if user:
+        if not USER_RE.match(user):
+            raise PtyError("invalid_user")
+        if "pty_user" not in link.features:
+            raise PtyError("agent_outdated")
+        args["user"] = user
     try:
-        stream = await link.mux.open("pty", cols=cols, rows=rows)
+        stream = await link.mux.open("pty", **args)
     except StreamError as exc:
         raise PtyError(exc.code) from None
     return AgentProcess(stream)

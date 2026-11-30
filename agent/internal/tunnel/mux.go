@@ -55,6 +55,7 @@ type openRequest struct {
 	// pty only
 	Cols uint16 `json:"cols,omitempty"`
 	Rows uint16 `json:"rows,omitempty"`
+	User string `json:"user,omitempty"` // run the shell as this local user (needs an agent running as root)
 	// exec only
 	Argv     []string `json:"argv,omitempty"`
 	TimeoutS int      `json:"timeout_s,omitempty"`

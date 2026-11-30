@@ -5,6 +5,8 @@ package tunnel
 import (
 	"context"
 	"encoding/binary"
+	"os"
+	"os/user"
 	"strings"
 	"testing"
 	"time"
@@ -79,6 +81,78 @@ func TestPTYSessionInputResizeAndExit(t *testing.T) {
 		t.Fatalf("resize not applied: %q", got)
 	}
 	if !strings.Contains(got, "DONE2") || !strings.HasSuffix(got, "|exit:7") {
+		t.Fatalf("output = %q", got)
+	}
+}
+
+func TestPTYUserMustBeAValidLocalAccount(t *testing.T) {
+	for _, user := range []string{"no-such-user-xyz", "../root", "Root", "a b"} {
+		got := runExecCase(t, ptyOn, `{"kind":"pty","user":"`+user+`"}`)
+		if len(got) != 1 || got[0].kind != frameOpenFail || got[0].payload != "pty_user_unavailable" {
+			t.Fatalf("user %q: frames = %+v", user, got)
+		}
+	}
+}
+
+func TestPTYAccountNeedsRootToSwitchUser(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("running as root: switching is allowed")
+	}
+	// root exists everywhere; a non-root agent cannot become it
+	if _, _, err := ptyAccount("root"); err == nil {
+		t.Fatal("a non-root agent must not switch to root")
+	}
+	// and a user name is resolved to itself without a credential switch
+	if me, err := user.Current(); err == nil && ptyUserRe.MatchString(me.Username) {
+		if u, cred, err := ptyAccount(me.Username); err != nil || cred != nil || u == nil {
+			t.Fatalf("own account: %v %v %v", u, cred, err)
+		}
+	}
+}
+
+// As root the shell really runs as the named account (and not as root).
+func TestPTYShellRunsAsTheRequestedUser(t *testing.T) {
+	if os.Getuid() != 0 {
+		t.Skip("needs root to switch user")
+	}
+	if _, err := user.Lookup("nobody"); err != nil {
+		t.Skip("no nobody account")
+	}
+	f := newFakeServer(t)
+	result := make(chan string, 1)
+	f.session = func(ctx context.Context, c *websocket.Conn) {
+		_ = c.Write(ctx, websocket.MessageBinary, frame(frameOpen, 5, []byte(`{"kind":"pty","user":"nobody"}`)))
+		deadline, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		var out strings.Builder
+		for {
+			kind, data, err := c.Read(deadline)
+			if err != nil {
+				break
+			}
+			if kind != websocket.MessageBinary {
+				continue
+			}
+			switch data[0] {
+			case frameOpenFail:
+				result <- "fail:" + string(data[5:])
+				return
+			case frameOpenOK:
+				_ = c.Write(ctx, websocket.MessageBinary, frame(frameData, 5, []byte("echo WHO=$(id -un); exit 0\n")))
+			case frameData:
+				out.Write(data[5:])
+			case frameClose:
+				result <- out.String()
+				return
+			}
+		}
+		result <- out.String() + "|timeout"
+	}
+	a, _ := newAgent(t, f, ptyOn)
+	_, done := runSession(t, a)
+	got := <-result
+	<-done
+	if !strings.Contains(got, "WHO=nobody") {
 		t.Fatalf("output = %q", got)
 	}
 }

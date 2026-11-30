@@ -24,7 +24,7 @@ import type { Group, InventoryNode } from "@/lib/inventory";
 import { type Getters, useSortedRows } from "@/lib/sort";
 
 type Via = "ssh" | "agent";
-type Tab = { key: string; nodeId: string; via: Via; status: TerminalStatus };
+type Tab = { key: string; nodeId: string; via: Via; asUser?: string; status: TerminalStatus };
 
 type SessionRow = {
   id: string;
@@ -66,6 +66,8 @@ const CONNECT_ERRORS: Record<string, string> = {
   not_authenticated: "Your session has expired. Sign in again.",
   cross_origin: "Connection refused (origin check).",
   pty_not_allowed: "This node's agent does not allow shells. Reinstall it with 'Allow shell' enabled.",
+  pty_user_unavailable: "The agent cannot run a shell as that user: it does not exist on the node, or the agent does not run as root.",
+  invalid_user: "That is not a valid user name.",
   pty_unavailable: "The agent could not start a shell on this node.",
 };
 
@@ -103,6 +105,7 @@ function Terminals({
   const [active, setActive] = useState<string | null>(initial ? "t0" : null);
   const [pick, setPick] = useState("");
   const [pickAgent, setPickAgent] = useState("");
+  const [agentUser, setAgentUser] = useState("");
   const names = useMemo(
     () => new Map([...nodes, ...agentNodes].map((n) => [n.id, n.name])),
     [nodes, agentNodes],
@@ -144,9 +147,9 @@ function Terminals({
     else handles.current.delete(key);
   }, []);
 
-  function open(nodeId: string, via: Via = "ssh") {
+  function open(nodeId: string, via: Via = "ssh", asUser?: string) {
     const key = `t${counter.current++}`;
-    setTabs((prev) => [...prev, { key, nodeId, via, status: { state: "connecting" } }]);
+    setTabs((prev) => [...prev, { key, nodeId, via, asUser, status: { state: "connecting" } }]);
     setActive(key);
   }
 
@@ -163,7 +166,7 @@ function Terminals({
 
   function reconnect(tab: Tab) {
     close(tab.key);
-    open(tab.nodeId, tab.via);
+    open(tab.nodeId, tab.via, tab.asUser);
   }
 
   const setStatus = useCallback((key: string, status: TerminalStatus) => {
@@ -259,7 +262,16 @@ function Terminals({
               </option>
             ))}
           </select>
-          <Button disabled={!pickAgent} onClick={() => pickAgent && open(pickAgent, "agent")} title="Interactive shell through the agent; the node's policy must allow it">
+          <input
+            value={agentUser}
+            onChange={(e) => setAgentUser(e.target.value.trim())}
+            placeholder="as user (default: agent's)"
+            aria-label="Local user for the agent shell"
+            maxLength={32}
+            pattern="[a-z_][a-z0-9_\-]*"
+            className="w-44 rounded border border-line bg-canvas px-2 py-1 text-xs outline-none focus:border-primary"
+          />
+          <Button disabled={!pickAgent || (agentUser !== "" && !/^[a-z_][a-z0-9_-]{0,31}$/.test(agentUser))} onClick={() => pickAgent && open(pickAgent, "agent", agentUser || undefined)} title="Interactive shell through the agent; the node's policy must allow it">
             <SquareTerminal className="h-3.5 w-3.5" aria-hidden /> Open via agent
           </Button>
         </div>
@@ -306,7 +318,7 @@ function Terminals({
           <div key={t.key} className={`absolute inset-0 ${t.key === active ? "" : "invisible"}`}>
             <TerminalView
               nodeId={t.nodeId}
-              extraParams={t.via === "agent" ? { transport: "agent" } : undefined}
+              extraParams={t.via === "agent" ? { transport: "agent", ...(t.asUser ? { as_user: t.asUser } : {}) } : undefined}
               active={t.key === active}
               onStatus={(s) => setStatus(t.key, s)}
               onHandle={(h) => setHandle(t.key, h)}

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"os/user"
+	"regexp"
 	"strconv"
 	"syscall"
 	"time"
@@ -27,6 +29,44 @@ const (
 
 func ptySizeOK(cols, rows uint16) bool {
 	return cols >= ptyMinSize && cols <= ptyMaxCols && rows >= 5 && rows <= ptyMaxRows
+}
+
+var ptyUserRe = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+
+// ptyAccount resolves the local user a shell is asked to run as. Only an agent running as root
+// can become another user; for itself it needs no switch. The shell runs with that user's
+// groups, so it is never more than what that account has.
+func ptyAccount(name string) (u *user.User, cred *syscall.Credential, err error) {
+	if !ptyUserRe.MatchString(name) {
+		return nil, nil, errors.New("bad user")
+	}
+	u, err = user.Lookup(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	uid, err := strconv.ParseUint(u.Uid, 10, 32)
+	if err != nil {
+		return nil, nil, err
+	}
+	gid, err := strconv.ParseUint(u.Gid, 10, 32)
+	if err != nil {
+		return nil, nil, err
+	}
+	if int(uid) == os.Getuid() {
+		return u, nil, nil // already that user
+	}
+	if os.Getuid() != 0 {
+		return nil, nil, errors.New("not root")
+	}
+	var groups []uint32
+	if ids, gerr := u.GroupIds(); gerr == nil {
+		for _, g := range ids {
+			if n, perr := strconv.ParseUint(g, 10, 32); perr == nil {
+				groups = append(groups, uint32(n))
+			}
+		}
+	}
+	return u, &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: groups}, nil
 }
 
 func ptyShell() string {
@@ -57,6 +97,14 @@ func (m *mux) startPTY(ctx context.Context, id uint32, req openRequest) error {
 	if shell == "" {
 		return m.refuse(ctx, id, "pty_unavailable")
 	}
+	var account *user.User
+	var cred *syscall.Credential
+	if req.User != "" {
+		var aerr error
+		if account, cred, aerr = ptyAccount(req.User); aerr != nil {
+			return m.refuse(ctx, id, "pty_user_unavailable")
+		}
+	}
 	select {
 	case m.ptySlots <- struct{}{}:
 	default:
@@ -68,8 +116,11 @@ func (m *mux) startPTY(ctx context.Context, id uint32, req openRequest) error {
 		return m.refuse(ctx, id, "pty_unavailable")
 	}
 	home := os.Getenv("HOME")
-	if home == "" {
-		home = "/"
+	if account != nil {
+		home = account.HomeDir
+	}
+	if st, err := os.Stat(home); home == "" || err != nil || !st.IsDir() {
+		home = "/" // service accounts often have no home directory
 	}
 	cmd := exec.Command(shell)
 	cmd.Args = []string{"-" + shell[len("/bin/"):]} // a leading dash makes it a login shell
@@ -79,7 +130,14 @@ func (m *mux) startPTY(ctx context.Context, id uint32, req openRequest) error {
 		"TERM=xterm-256color", "LANG=C.UTF-8", "HOME=" + home, "SHELL=" + shell,
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
+	if account != nil {
+		cmd.Env = append(cmd.Env, "USER="+account.Username, "LOGNAME="+account.Username)
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0, Credential: cred}
+	if cred != nil {
+		// the terminal device must belong to the user, or its shell cannot use it
+		_ = os.Chown(slave.Name(), int(cred.Uid), int(cred.Gid))
+	}
 	if err := cmd.Start(); err != nil {
 		slave.Close()
 		master.Close()
