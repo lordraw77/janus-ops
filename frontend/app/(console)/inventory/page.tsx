@@ -1,11 +1,12 @@
 "use client";
 
-import { Download, FolderOpen, Pencil, Plus, Server, SquareTerminal, Trash2 } from "lucide-react";
+import { Download, FolderOpen, Pencil, Plus, Upload, Server, SquareTerminal, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { type FormEvent, useMemo, useState } from "react";
 
 import { DiscoveryTab } from "@/components/Discovery";
 import { EnvBadge } from "@/components/EnvBadge";
+import { NodesImport } from "@/components/NodesImport";
 import {
   type ServiceState,
   type ServiceType,
@@ -387,6 +388,7 @@ function NodesTab({ groups }: { groups: Group[] }) {
   const { data: nodes, error, reload } = useResource<InventoryNode[]>("/nodes");
   const creds = useResource<Credential[]>("/credentials");
   const [editing, setEditing] = useState<InventoryNode | "new" | null>(null);
+  const [importing, setImporting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const shown = useMemo(() => {
@@ -448,6 +450,11 @@ function NodesTab({ groups }: { groups: Group[] }) {
             >
               <Download className="h-3.5 w-3.5" aria-hidden />{" "}
               {outdated > 0 ? `Update agents to ${target} (${outdated})` : target ? `Agents up to date (${target})` : "Update agents"}
+            </Button>
+          )}
+          {manage && (
+            <Button onClick={() => setImporting(true)} title="Load many nodes from a CSV file">
+              <Upload className="h-3.5 w-3.5" aria-hidden /> Import
             </Button>
           )}
           {manage && (
@@ -619,6 +626,7 @@ function NodesTab({ groups }: { groups: Group[] }) {
           }}
         />
       )}
+      {importing && <NodesImport onClose={() => setImporting(false)} onDone={reload} />}
     </Card>
   );
 }

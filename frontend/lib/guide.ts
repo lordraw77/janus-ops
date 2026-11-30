@@ -108,6 +108,11 @@ export const GUIDE: GuideSection[] = [
         ],
       },
       shot("inventory-new-node", "The New node form", "The form for a new host. A host with no capability is still useful: you can monitor it with network checks."),
+      { t: "h", text: "Load many hosts from a file" },
+      {
+        t: "p",
+        text: "**Import** on the Nodes tab loads a CSV file, one host per row (comma, semicolon or tab; an Excel export works). `name` and `address` are required; optional columns are `environment`, `description`, `tags`, `groups`, `parent`, `ssh_credential`, `ssh_port` and `ssh_user`. Separate several tags or groups with `|`. **Preview** shows what each row would do without changing anything; a row with an error is listed and the others are imported. Hosts that already exist are left alone, or updated in the filled columns if you choose so. A template can be downloaded from the dialog.",
+      },
       { t: "h", text: "Groups, tags and discovery" },
       {
         t: "list",

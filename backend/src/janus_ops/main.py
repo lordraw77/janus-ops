@@ -30,6 +30,7 @@ from janus_ops.db import create_engine, schema_head
 from janus_ops.directory import LldapAdmin
 from janus_ops.gitops.router import router as gitops
 from janus_ops.inventory import (
+    bulk,
     credentials,
     discovery,
     environments,
@@ -240,6 +241,7 @@ def create_app(
         audit_log.router,
         environments.router,
         nodes.router,
+        bulk.router,
         services.router,
         groups.router,
         credentials.router,

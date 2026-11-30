@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+**Added**
+- Inventory: **Import** loads many nodes from a CSV file (comma, semicolon or tab; name, address, environment, description,
+  tags, groups, parent, SSH credential/port/user). A preview shows what each row would do, a bad row is reported and the rest
+  goes on, parents may come after their children, and existing nodes are skipped or updated in the filled columns.
+  `POST /api/v1/nodes/import` (`inventory.manage`).
+
 ## 0.17.0 — 2026-11-30
 
 **Added**
