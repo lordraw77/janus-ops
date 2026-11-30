@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+**Added**
+- Network watch: the **vendor** of each MAC (IEEE registry, shipped with the app; a random/private MAC says so), and an
+  optional **channel told about each new device** (Network watch → History). The first sweep of a network is not reported.
+- GitOps: removing a stack can also **take it down on the node** (`docker compose down`, volumes kept, checkout deleted). If that
+  fails the stack is kept.
+- Shell through the agent: an optional **as user** field runs the shell as a local account instead of the agent's (needs an
+  agent running as root; **reinstall/update the agent** to get it: older agents are refused, not silently run as root).
+- SNMP traps: **SNMPv3** senders are accepted (`JANUS_SNMP_TRAP_V3_USERS`, with each sender's engine id), and traps keep the
+  version they arrived with. The receiver now needs communities, v3 users, or both.
+- SNMP traps: stored traps can be **relayed to other managers** (`JANUS_SNMP_TRAP_FORWARD`), with the original source in
+  `snmpTrapAddress.0`. IP address values in traps now show as dotted text instead of hex.
+- SNMP: **v1** devices can be polled (capability version `v1`, community credential).
+
 ## 0.16.1 — 2026-11-27
 
 **Added**
