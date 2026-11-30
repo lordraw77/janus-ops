@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.17.1 — 2026-11-30
 
 **Added**
 - Inventory: **Import** loads many nodes from a CSV file (comma, semicolon or tab; name, address, environment, description,

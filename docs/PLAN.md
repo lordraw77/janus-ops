@@ -873,7 +873,7 @@ What is **not** done is listed here once, with the reason, and moves to the back
 | Cloud-init merge on a real VM; PBS; Ansible run on a real host; Copilot quality evaluation | See §5.5, §5.6, §5.9, §5.10 and §5.12 | environments, a set of cases |
 | Windows agent, OIDC, NTLM proxy, RDP | Outside the F8+ row as built | a decision |
 
-Releasing it: version bump to 0.17.0, rebuild and sign the agent (the key stays off this host, `docs/AGENT_RELEASE.md`), commit
+Releasing it: version bump (done: 0.17.0, 0.17.1), rebuild and sign the agent (the key stays off this host, `docs/AGENT_RELEASE.md`), commit
 the signatures, `make release`. The new agents announce `pty_user`; older agents keep working and are refused only when a shell
 as a given user is asked.
 
@@ -995,8 +995,8 @@ No blocking question. The `[VERIFY]` points remain to be closed during the indiv
 ```
 STATE
   Tier:        L
-  Phase:       Engineer — release 0.17.0 (F8+ closure, §5.13); F0–F7 completed (F7 and F6 with partial checks, §5.10 and §5.9); F8 completed in code with partial checks (§5.11); F2 with AC-04 verified only on Debian amd64
-  Delivered:   plan v0.33, migrations 0001–0048, release 0.17.0 (MAC vendor and new-device alerts, GitOps teardown, SNMP v1, SNMPv3 traps and trap forwarding, shell as another user; before it 0.16.1: guest agent block, dnf proxy and DNS applied before the first upgrade; before it 0.16.0: Proxmox VM deploy from a cloud image with cloud-init profiles; before it 0.15.0: Network watch, compose profiles for the optional pieces; before it 0.14.0: workflow management steps, in-app Guide and wiki, dashboard card orders and compact view; before it 0.13.0: SNMP traps and MIBs, configuration export/import, credential reveal, VM-to-hypervisor link); F0–F5 (F3 alerts, F4 containers, F5 Proxmox); F0–F2: web SSH bastion, SFTP, snippets;
+  Phase:       Engineer — release 0.17.1 (F8+ closure, §5.13; bulk node import); F0–F7 completed (F7 and F6 with partial checks, §5.10 and §5.9); F8 completed in code with partial checks (§5.11); F2 with AC-04 verified only on Debian amd64
+  Delivered:   plan v0.33, migrations 0001–0048, release 0.17.1 (bulk node import from CSV; before it 0.17.0: MAC vendor and new-device alerts, GitOps teardown, SNMP v1, SNMPv3 traps and trap forwarding, shell as another user; before it 0.16.1: guest agent block, dnf proxy and DNS applied before the first upgrade; before it 0.16.0: Proxmox VM deploy from a cloud image with cloud-init profiles; before it 0.15.0: Network watch, compose profiles for the optional pieces; before it 0.14.0: workflow management steps, in-app Guide and wiki, dashboard card orders and compact view; before it 0.13.0: SNMP traps and MIBs, configuration export/import, credential reveal, VM-to-hypervisor link); F0–F5 (F3 alerts, F4 containers, F5 Proxmox); F0–F2: web SSH bastion, SFTP, snippets;
                Go agent (WSS tunnel, telemetry, buffer), enrollment with an ed25519 key,
                SSH bootstrap, idempotent Timescale ingest, NOC dashboard and node page;
                F6 Ansible, F7 AI Copilot; F8: exec/PTY through the agent, signed auto-update with rollback and mass rollout,
@@ -1008,7 +1008,7 @@ STATE
                AC-04 on Rocky; E2E behind squid (NFR-02); load test (NFR-05);
                continuous aggregates; manual agent installation without SSH; manual browser tests of the F8 interfaces;
                [VERIFY] Proxmoxer async, aiodocker ssh, NTLM Go, Taskiq
-  Next:        release 0.17.0 (agent rebuild and signature needed: `pty_user`); the F8+ backlog (§5.13); RDP; OIDC;
+  Next:        the F8+ backlog (§5.13); RDP; OIDC;
                "by reference" credentials (KV, read-only); mobile layout. Done: continuous aggregates (0025), 5/15 minute charts, VM-to-hypervisor link (`proxmox/link.py`), SNMP templates from the UI, SNMP v2c traps and MIB names (0043);
                manual browser tests of the F8 interfaces (visual workflow editor, resume after a restart and GitOps web UI are done)
 ```
