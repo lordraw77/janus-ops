@@ -28,6 +28,7 @@ pytestmark = [
 ]
 
 EXPECTED_TABLES = {
+    "pve_ci_profile",
     "service_heartbeat",
     "lan_event",
     "lan_host",
