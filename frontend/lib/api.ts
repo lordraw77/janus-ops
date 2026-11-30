@@ -220,6 +220,7 @@ const MESSAGES: Record<string, string> = {
   not_a_backup_check: "This is not a backup check.",
   invalid_model_output: "The model answer was not a usable diagnosis. Try again.",
   agent_offline: "The node's agent is not connected.",
+  teardown_failed: "The stack could not be taken down on the node, so it was kept. See the agent and Docker logs.",
   agent_outdated: "The node's agent is too old for this: reinstall it from the node page (Reinstall / upgrade).",
   docker_not_allowed: "The agent's local policy does not allow Docker: reinstall it with “Allow Docker”.",
   docker_unavailable: "Docker is not running on the node (or its socket is not reachable).",

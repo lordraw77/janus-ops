@@ -337,10 +337,32 @@ async def update_stack(
 
 
 @router.delete("/stacks/{stack_id}", status_code=204, responses={404: {}})
-async def delete_stack(stack_id: uuid.UUID, request: Request, session: Manager) -> Response:
-    """Removes the stack from Janus-Ops only. The checkout and the containers stay on the node."""
+async def delete_stack(
+    stack_id: uuid.UUID, request: Request, session: Manager, teardown: bool = False
+) -> Response:
+    """Removes the stack from Janus-Ops. By default the checkout and the containers stay on the
+    node; with `teardown=true` they are taken down first (volumes are kept) and, if that fails,
+    the stack is kept too."""
     row = await _scoped(request, session, stack_id)
     engine = request.app.state.engine
+    if teardown:
+        stack = deploy.stack_from_row(row)
+        reason = await deploy.refusal(engine, request.app.state.agents, stack)
+        if reason is not None:
+            raise HTTPException(409, reason)
+        async with engine.connect() as conn:
+            busy = await conn.scalar(
+                text(
+                    "SELECT 1 FROM gitops_run WHERE stack_id = :id AND status = 'running' LIMIT 1"
+                ),
+                {"id": stack_id},
+            )
+        if busy:
+            raise HTTPException(409, "deploy_in_progress")
+        try:
+            await deploy.teardown(request.app.state.agents, stack)
+        except GitopsError as exc:
+            raise HTTPException(502, exc.code) from None
     async with engine.begin() as conn:
         await conn.execute(text("DELETE FROM gitops_stack WHERE id = :id"), {"id": stack_id})
         await audit.append(
@@ -350,7 +372,7 @@ async def delete_stack(stack_id: uuid.UUID, request: Request, session: Manager) 
             actor_id=session.user_id,
             target_type="gitops_stack",
             target_id=row.name,
-            payload={"node_id": str(row.node_id)},
+            payload={"node_id": str(row.node_id), "teardown": teardown},
         )
     return Response(status_code=204)
 

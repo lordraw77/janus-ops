@@ -215,7 +215,11 @@ export function GitOpsView() {
 
   async function remove() {
     if (!stack) return;
-    if (await act(`/gitops/stacks/${stack.id}`, "DELETE")) {
+    if (!window.confirm(`Remove ${stack.name} from Janus-Ops?`)) return;
+    const down = window.confirm(
+      `Also take it down on the node (docker compose down, and delete its checkout)? Volumes are kept.\n\nOK: take it down. Cancel: only forget it, the containers keep running.`,
+    );
+    if (await act(`/gitops/stacks/${stack.id}${down ? "?teardown=true" : ""}`, "DELETE")) {
       setSelected(null);
       stacks.reload();
     }

@@ -1,6 +1,7 @@
 """GitOps (F8): input validation, the command plan of a deploy and the webhook signature. No
 database and no agent: the deploy itself is tested in test_gitops_integration.py."""
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -192,3 +193,26 @@ def test_a_private_repository_sends_the_token_only_with_the_commands_that_reach_
     clone = deploy.plan(_stack(), False, header)[1].argv
     assert clone[clone.index("-c") + 1] == f"http.extraHeader={header}"
     assert all("Authorization" not in " ".join(s.argv) for s in deploy.plan(_stack(), True))
+
+
+def test_teardown_stops_the_project_and_removes_only_its_checkout() -> None:
+    stack = _stack()
+    steps = deploy.teardown_plan(stack)
+    assert [s.label for s in steps] == ["compose down", "remove checkout"]
+    assert steps[0].argv == ["docker", "compose", "-p", stack.name, "down", "--remove-orphans"]
+    assert "-v" not in steps[0].argv and "--volumes" not in steps[0].argv  # data is kept
+    assert steps[1].argv == ["rm", "-rf", deploy.checkout_dir(stack.id)]
+
+
+def test_teardown_stops_at_the_first_failing_step(monkeypatch: pytest.MonkeyPatch) -> None:
+    ran: list[list[str]] = []
+
+    async def fake_run(hub: object, node: str, argv: list[str], limit_s: int) -> object:
+        ran.append(argv)
+        return deploy.node_exec.ExecResult(1, "exit 1", "", False)
+
+    monkeypatch.setattr(deploy.node_exec, "run", fake_run)
+    with pytest.raises(GitopsError) as err:
+        asyncio.run(deploy.teardown(object(), _stack()))  # type: ignore[arg-type]
+    assert err.value.code == "teardown_failed"
+    assert len(ran) == 1  # the checkout is not removed while the project may still run

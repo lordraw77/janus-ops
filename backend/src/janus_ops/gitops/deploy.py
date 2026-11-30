@@ -192,6 +192,38 @@ def plan(stack: Stack, checkout_exists: bool, header: str | None = None) -> list
     return steps
 
 
+def teardown_plan(stack: Stack) -> list[Step]:
+    """The commands that take a stack off its node: `compose down` (containers and networks;
+    volumes are kept, they hold the data) and the removal of the checkout. The project is found
+    by its name, so it works even when the checkout is already gone."""
+    return [
+        Step(
+            "compose down",
+            ["docker", "compose", "-p", stack.name, "down", "--remove-orphans"],
+            COMPOSE_TIMEOUT_S,
+        ),
+        Step("remove checkout", ["rm", "-rf", checkout_dir(stack.id)], GIT_SHORT_TIMEOUT_S),
+    ]
+
+
+async def teardown(hub: AgentHub, stack: Stack) -> None:
+    """Runs the teardown on the node. Raises GitopsError(`teardown_failed`) at the first failing
+    step, so the caller keeps the stack and nothing is forgotten while it still runs."""
+    try:
+        for step in teardown_plan(stack):
+            result = await node_exec.run(hub, stack.node_id, step.argv, step.timeout_s)
+            if result.exit_code != 0:
+                log.warning(
+                    "gitops teardown step failed: stack=%s step=%s reason=%s",
+                    stack.name,
+                    step.label,
+                    result.reason,
+                )
+                raise GitopsError("teardown_failed")
+    except node_exec.ExecError:
+        raise GitopsError("teardown_failed") from None
+
+
 def stack_from_row(row: Any) -> Stack:
     return Stack(
         id=str(row.id),
