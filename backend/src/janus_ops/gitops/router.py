@@ -42,7 +42,8 @@ SIGNATURE_HEADER = "x-hub-signature-256"
 STACK_SELECT = (
     "SELECT s.id, s.name, s.node_id, n.name AS node_name, s.repo_url, s.branch, s.compose_file,"
     " s.enabled, s.last_run_at, s.last_status, s.created_by, s.created_at, s.secret_ciphertext,"
-    " s.secret_nonce, s.secret_dek, s.secret_kek_version, s.credential_id FROM gitops_stack s"
+    " s.secret_nonce, s.secret_dek, s.secret_kek_version, s.credential_id, s.via"
+    " FROM gitops_stack s"
     " JOIN node n ON n.id = s.node_id"
 )
 
@@ -53,7 +54,8 @@ class StackCreate(BaseModel):
     repo_url: str = Field(min_length=1, max_length=2048)
     branch: str = Field(default="main", min_length=1, max_length=200)
     compose_file: str = Field(default=deploy.DEFAULT_COMPOSE_FILE, min_length=1, max_length=255)
-    credential_id: uuid.UUID | None = None  # a `git_token` credential, for a private repository
+    credential_id: uuid.UUID | None = None  # `git_token` (https) or `ssh_key` (deploy key, ssh URL)
+    via: str = Field(default="agent", pattern="^(agent|ssh)$")  # how commands reach the node
 
 
 class StackPatch(BaseModel):
@@ -62,6 +64,7 @@ class StackPatch(BaseModel):
     compose_file: str | None = Field(default=None, min_length=1, max_length=255)
     enabled: bool | None = None
     credential_id: uuid.UUID | None = None  # send null to go back to a public repository
+    via: str | None = Field(default=None, pattern="^(agent|ssh)$")
 
 
 class StackOut(BaseModel):
@@ -73,6 +76,7 @@ class StackOut(BaseModel):
     branch: str
     compose_file: str
     credential_id: str | None
+    via: str
     enabled: bool
     last_run_at: datetime | None
     last_status: str | None
@@ -115,6 +119,7 @@ def _stack_out(row: Any, **extra: Any) -> dict[str, Any]:
         "branch": row.branch,
         "compose_file": row.compose_file,
         "credential_id": str(row.credential_id) if row.credential_id else None,
+        "via": row.via,
         "enabled": row.enabled,
         "last_run_at": row.last_run_at,
         "last_status": row.last_status,
@@ -156,15 +161,17 @@ async def _scoped(request: Request, session: Session, stack_id: uuid.UUID) -> An
     return row
 
 
-async def _check_credential(engine: AsyncEngine, credential_id: uuid.UUID | None) -> None:
-    """A stack's credential must exist and be a git token."""
+async def _check_credential(
+    engine: AsyncEngine, credential_id: uuid.UUID | None, repo_url: str
+) -> None:
+    """A stack's credential must exist and fit the URL: a git token for https, a key for ssh."""
     if credential_id is None:
         return
     async with engine.connect() as conn:
         kind = await conn.scalar(
             text("SELECT kind FROM credential WHERE id = :id"), {"id": credential_id}
         )
-    if kind != "git_token":
+    if kind != ("ssh_key" if deploy.is_ssh_url(repo_url) else "git_token"):
         raise HTTPException(422, "invalid_credential")
 
 
@@ -219,7 +226,7 @@ async def create_stack(body: StackCreate, request: Request, session: Manager) ->
     node_id = str(body.node_id)
     await require_node(request, session, node_id)
     engine = request.app.state.engine
-    await _check_credential(engine, body.credential_id)
+    await _check_credential(engine, body.credential_id, repo_url)
     async with engine.connect() as conn:
         exists = await conn.scalar(text("SELECT 1 FROM node WHERE id = :id"), {"id": node_id})
     if not exists:
@@ -233,9 +240,9 @@ async def create_stack(body: StackCreate, request: Request, session: Manager) ->
                 text(
                     "INSERT INTO gitops_stack (id, name, node_id, repo_url, branch, compose_file,"
                     " secret_ciphertext, secret_nonce, secret_dek, secret_kek_version, created_by,"
-                    " credential_id)"
+                    " credential_id, via)"
                     " VALUES (CAST(:id AS uuid), :name, CAST(:node AS uuid), :repo, :branch,"
-                    " :compose, :ct, :nonce, :dek, :kek, :by, :cred)"
+                    " :compose, :ct, :nonce, :dek, :kek, :by, :cred, :via)"
                 ),
                 {
                     "id": stack_id,
@@ -250,6 +257,7 @@ async def create_stack(body: StackCreate, request: Request, session: Manager) ->
                     "kek": sealed["secret_kek_version"],
                     "by": session.username,
                     "cred": body.credential_id,
+                    "via": body.via,
                 },
             )
             await audit.append(
@@ -264,6 +272,7 @@ async def create_stack(body: StackCreate, request: Request, session: Manager) ->
                     "repo_url": repo_url,
                     "branch": branch,
                     "credential_id": str(body.credential_id) if body.credential_id else None,
+                    "via": body.via,
                 },
             )
     except IntegrityError as exc:
@@ -298,9 +307,15 @@ async def update_stack(
         changes["enabled"] = body.enabled
     engine = request.app.state.engine
     set_credential = "credential_id" in body.model_fields_set
+    effective_url = changes.get("repo_url", row.repo_url)
+    effective_cred = body.credential_id if set_credential else row.credential_id
+    if set_credential or "repo_url" in changes:
+        # a changed URL must still fit the credential (https ⇄ ssh)
+        await _check_credential(engine, effective_cred, effective_url)
     if set_credential:
-        await _check_credential(engine, body.credential_id)
         changes["credential_id"] = str(body.credential_id) if body.credential_id else None
+    if body.via is not None:
+        changes["via"] = body.via
     if not changes:
         return _stack_out(row)
     async with engine.begin() as conn:
@@ -310,7 +325,7 @@ async def update_stack(
                 "UPDATE gitops_stack SET repo_url = coalesce(:repo, repo_url),"
                 " branch = coalesce(:branch, branch),"
                 " compose_file = coalesce(:compose, compose_file),"
-                " enabled = coalesce(:enabled, enabled),"
+                " enabled = coalesce(:enabled, enabled), via = coalesce(:via, via),"
                 " credential_id = CASE WHEN :set_cred THEN CAST(:cred AS uuid)"
                 " ELSE credential_id END, updated_at = now() WHERE id = :id"
             ),
@@ -319,6 +334,7 @@ async def update_stack(
                 "branch": changes.get("branch"),
                 "compose": changes.get("compose_file"),
                 "enabled": changes.get("enabled"),
+                "via": changes.get("via"),
                 "set_cred": set_credential,
                 "cred": changes.get("credential_id"),
                 "id": stack_id,
@@ -347,7 +363,9 @@ async def delete_stack(
     engine = request.app.state.engine
     if teardown:
         stack = deploy.stack_from_row(row)
-        reason = await deploy.refusal(engine, request.app.state.agents, stack)
+        reason = await deploy.refusal(
+            engine, request.app.state.agents, stack, request.app.state.vault
+        )
         if reason is not None:
             raise HTTPException(409, reason)
         async with engine.connect() as conn:
@@ -360,7 +378,13 @@ async def delete_stack(
         if busy:
             raise HTTPException(409, "deploy_in_progress")
         try:
-            await deploy.teardown(request.app.state.agents, stack)
+            await deploy.teardown(
+                request.app.state.agents,
+                stack,
+                engine,
+                request.app.state.vault,
+                request.app.state.settings,
+            )
         except GitopsError as exc:
             raise HTTPException(502, exc.code) from None
     async with engine.begin() as conn:
@@ -413,7 +437,7 @@ async def _start(request: Request, row: Any, trigger: str, actor: str) -> str:
     engine: AsyncEngine = request.app.state.engine
     hub = request.app.state.agents
     stack = deploy.stack_from_row(row)
-    reason = await deploy.refusal(engine, hub, stack)
+    reason = await deploy.refusal(engine, hub, stack, request.app.state.vault)
     if reason is not None:
         async with engine.begin() as conn:
             await conn.execute(
@@ -458,7 +482,11 @@ async def _start(request: Request, row: Any, trigger: str, actor: str) -> str:
     except IntegrityError:
         # the partial unique index: a deploy of this stack is already running
         raise HTTPException(409, "deploy_in_progress") from None
-    task = asyncio.create_task(deploy.execute(engine, hub, run_id, stack, request.app.state.vault))
+    task = asyncio.create_task(
+        deploy.execute(
+            engine, hub, run_id, stack, request.app.state.vault, request.app.state.settings
+        )
+    )
     jobs: set[asyncio.Task[None]] = request.app.state.gitops_jobs
     jobs.add(task)
     task.add_done_callback(jobs.discard)

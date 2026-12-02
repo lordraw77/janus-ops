@@ -15,6 +15,7 @@ type Stack = {
   branch: string;
   compose_file: string;
   credential_id: string | null;
+  via: string;
   enabled: boolean;
   last_run_at: string | null;
   last_status: string | null;
@@ -71,6 +72,8 @@ function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: (secre
   const [repo, setRepo] = useState("https://");
   const [branch, setBranch] = useState("main");
   const [composeFile, setComposeFile] = useState("docker-compose.yml");
+  const [via, setVia] = useState("agent");
+  const sshRepo = !repo.trim().startsWith("https://");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -80,7 +83,7 @@ function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: (secre
     setError(null);
     const r = await api<{ webhook_secret: string }>("/gitops/stacks", {
       method: "POST",
-      body: { name: name.trim(), node_id: nodeId, repo_url: repo.trim(), branch: branch.trim(), compose_file: composeFile.trim(), credential_id: credentialId || null },
+      body: { name: name.trim(), node_id: nodeId, repo_url: repo.trim(), branch: branch.trim(), compose_file: composeFile.trim(), credential_id: credentialId || null, via },
     });
     setBusy(false);
     if (!r.ok) return setError(message(r.code));
@@ -94,7 +97,13 @@ function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: (secre
         <Field label="Name" hint="Lowercase letters, digits, - and _; it is the Compose project name">
           <TextInput autoFocus required value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
-        <Field label="Node" hint="The node must have the Janus agent with exec allowed">
+        <Field label="Reach the node" hint={via === "agent" ? "The node needs the Janus agent with exec allowed" : "Uses the node's SSH capability (credential and pinned host key): no agent needed. The SSH user must be able to run docker."}>
+          <Select value={via} onChange={(e) => setVia(e.target.value)}>
+            <option value="agent">Through the agent</option>
+            <option value="ssh">Over SSH (no agent)</option>
+          </Select>
+        </Field>
+        <Field label="Node">
           <Select required value={nodeId} onChange={(e) => setNodeId(e.target.value)}>
             <option value="">Choose a node</option>
             {(nodes.data ?? []).map((n) => (
@@ -104,14 +113,14 @@ function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: (secre
             ))}
           </Select>
         </Field>
-        <Field label="Repository (https)" hint="No credentials in the URL">
+        <Field label="Repository" hint="https://host/org/repo.git, or git@host:org/repo.git / ssh://git@host/org/repo.git for a deploy key. No password in the URL">
           <TextInput required value={repo} onChange={(e) => setRepo(e.target.value)} />
         </Field>
-        <Field label="Access token" hint="For a private repository: a credential of kind “Git access token”. The token is sent as a header, never written to the checkout.">
+        <Field label={sshRepo ? "Deploy key" : "User and access token"} hint={sshRepo ? "A credential of kind “SSH key” (no passphrase). It is put on the node for the run only and removed afterwards; the host key is remembered at first use." : "For a private repository: a credential of kind “Git access token” (user name + token or password). Sent as a header, never written to the checkout."}>
           <Select value={credentialId} onChange={(e) => setCredentialId(e.target.value)}>
             <option value="">None (public repository)</option>
             {(credentials.data ?? [])
-              .filter((c) => c.kind === "git_token")
+              .filter((c) => c.kind === (sshRepo ? "ssh_key" : "git_token"))
               .map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -266,7 +275,8 @@ export function GitOpsView() {
               <div className="space-y-1 text-xs">
                 <div className="text-sm font-semibold">{stack.name}</div>
                 <div className="font-mono text-fg-muted">{stack.repo_url}</div>
-                {stack.credential_id && <div className="text-fg-muted">private repository (access token)</div>}
+                {stack.credential_id && <div className="text-fg-muted">private repository ({stack.repo_url.startsWith("https://") ? "access token" : "deploy key"})</div>}
+                <div className="text-fg-muted">commands run {stack.via === "ssh" ? "over SSH" : "through the agent"}</div>
                 <div className="text-fg-muted">
                   branch {stack.branch} · file {stack.compose_file} · node {stack.node_name}
                 </div>

@@ -346,3 +346,46 @@ def test_a_successful_deploy_updates_an_existing_checkout(monkeypatch: pytest.Mo
     assert tuple(status[0]) == ("ok", "aa11bb22")
     assert any("fetch" in a for a in scripted.calls)  # wrapped in `env`, so not at argv[0]
     assert not any("clone" in a for a in scripted.calls)
+
+
+def _credential(admin: Any, kind: str, **body: Any) -> str:
+    r = admin.post(
+        "/api/v1/credentials", json={"name": f"c-{uuid.uuid4().hex[:8]}", "kind": kind, **body}
+    )
+    assert r.status_code == 201, r.text
+    return str(r.json()["id"])
+
+
+def test_ssh_repository_takes_a_deploy_key_and_https_takes_a_token() -> None:
+    from .test_vault_unit import openssh_key
+
+    ssh_url = "git@git.example.com:org/app.git"
+    with signed_in("alice") as admin:
+        key = _credential(admin, "ssh_key", username="git", secret=openssh_key())
+        token = _credential(admin, "git_token", username="ci", secret="tok-123")
+        ok = admin.post(
+            "/api/v1/gitops/stacks", json=_body(repo_url=ssh_url, credential_id=key, via="ssh")
+        )
+        assert ok.status_code == 201, ok.text
+        assert ok.json()["via"] == "ssh" and ok.json()["credential_id"] == key
+        # a token does not fit an ssh URL, and a key does not fit https
+        r = admin.post("/api/v1/gitops/stacks", json=_body(repo_url=ssh_url, credential_id=token))
+        assert r.status_code == 422 and r.json()["detail"] == "invalid_credential"
+        r = admin.post("/api/v1/gitops/stacks", json=_body(credential_id=key))
+        assert r.status_code == 422 and r.json()["detail"] == "invalid_credential"
+        # moving a stack from ssh to https while it keeps the key is refused too
+        r = admin.patch(
+            f"/api/v1/gitops/stacks/{ok.json()['id']}",
+            json={"repo_url": "https://git.example.com/org/app.git"},
+        )
+        assert r.status_code == 422 and r.json()["detail"] == "invalid_credential"
+        # the key never comes back
+        assert "BEGIN" not in admin.get(f"/api/v1/gitops/stacks/{ok.json()['id']}").text
+
+
+def test_deploy_over_ssh_needs_the_ssh_capability_not_an_agent() -> None:
+    with signed_in("alice") as admin:
+        stack = admin.post("/api/v1/gitops/stacks", json=_body(via="ssh")).json()
+    with signed_in("bob") as operator:
+        r = operator.post(f"/api/v1/gitops/stacks/{stack['id']}/deploy")
+        assert r.status_code == 409 and r.json()["detail"] == "no_ssh_capability"

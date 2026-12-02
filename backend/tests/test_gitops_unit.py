@@ -47,6 +47,9 @@ def test_invalid_names(value: str) -> None:
     [
         "https://git.example.com/org/web.git",
         "https://git.example.com:8443/org/web",
+        "ssh://git@git.example.com/org/web.git",
+        "ssh://git@git.example.com:2222/org/web.git",
+        "git@git.example.com:org/web.git",
     ],
 )
 def test_valid_repo_urls(value: str) -> None:
@@ -57,8 +60,11 @@ def test_valid_repo_urls(value: str) -> None:
     "value",
     [
         "http://git.example.com/org/web.git",  # not https
-        "ssh://git@git.example.com/org/web.git",
-        "git@git.example.com:org/web.git",
+        "ssh://git.example.com/org/web.git",  # a user name is needed
+        "ssh://user:secret@git.example.com/org/web.git",  # no password in the URL
+        "-oProxyCommand=x@host:path",  # option injection
+        "git@-evil:path",
+        "ftp://git.example.com/org/web.git",
         "https://user:secret@git.example.com/org/web.git",  # credentials stay out of the URL
         "https://git.example.com/org/web.git?ref=x",
         "https://git.example.com/org/web.git#x",
@@ -73,6 +79,20 @@ def test_invalid_repo_urls(value: str) -> None:
     with pytest.raises(GitopsError) as exc:
         deploy.validate_repo_url(value)
     assert exc.value.code == "invalid_repo_url"
+
+
+def test_ssh_plan_uses_the_deploy_key_and_removes_it() -> None:
+    stack = _stack(repo_url="git@git.example.com:org/web.git")
+    write, remove = deploy.key_steps(stack, "-----BEGIN KEY-----\nabc\n-----END KEY-----\n")
+    assert write[0].argv[0] == "sh" and "umask 077" in write[0].argv[2]
+    assert remove[0].argv[:2] == ["rm", "-rf"]
+    steps = deploy.plan(stack, False, None, True)
+    clone = next(s for s in steps if s.label == "git clone")
+    assert any(a.startswith("GIT_SSH_COMMAND=ssh -i ") for a in clone.argv)
+    assert "StrictHostKeyChecking=accept-new" in " ".join(clone.argv)
+    # no key, no ssh command
+    plain = deploy.plan(stack, False, None, False)
+    assert not any(a.startswith("GIT_SSH_COMMAND") for s in plain for a in s.argv)
 
 
 @pytest.mark.parametrize("value", ["main", "release/1.2", "feature_x-2"])
