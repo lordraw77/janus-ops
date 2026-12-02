@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased (migrations 0049, 0050)
+
+**Added**
+- **RDP in the browser** (Windows, and Linux hosts that run xrdp): a new **Remote desktop** page. A node gets an `rdp`
+  capability (port, security mode, certificate check, domain) with an "RDP user + password" credential; the session goes
+  through **guacd**, a sidecar of the new `rdp` compose profile (own network, nothing published). The address and the
+  password come from the inventory and the vault, never from the browser. Needs the new `rdp.connect` permission
+  (operators have it); every session is audited. Ctrl+Alt+Del, full screen, dynamic fit.
+- **Proxmox: graphical console (noVNC)** for VMs, next to the serial console. No serial port or getty needed.
+- **Credentials by reference**: point a credential at a secret that other people already keep in the OpenBao/Vault KV.
+  Janus-Ops stores only the pointer, reads the latest version at each use, and never writes, rotates or deletes it. Only
+  paths under `JANUS_BAO_EXTERNAL_PREFIXES` can be referenced (never Janus-Ops's own prefix). `secrets migrate` leaves
+  them alone.
+- **GitOps over SSH**: repositories as `git@host:org/repo.git` or `ssh://`, with a deploy key from the vault (put on the
+  node for the run only, removed after), and a stack can run **over SSH without an agent** (`via`). https repositories keep
+  using a user + token or password credential.
+- **Containers: stack from a Compose file** runs the node's own `docker compose` (through the agent or SSH) and falls back
+  to the helper container when the node has no compose CLI.
+
+**Changed**
+- The docs no longer list the Windows agent as missing: it has been built since 0.10 (service, metrics, shell, signed update).
+
 ## 0.17.1 — 2026-11-30
 
 **Added**

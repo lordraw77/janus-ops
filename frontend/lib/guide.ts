@@ -193,6 +193,10 @@ export const GUIDE: GuideSection[] = [
         t: "p",
         text: "Credentials hold SSH keys (OpenSSH or PEM, with passphrase), passwords, Proxmox tokens or user and password, PostgreSQL and FRITZ!Box logins, SNMP communities and SNMPv3 users, and generic secrets. Each secret is encrypted with **its own key**, wrapped by the master key (`JANUS_SECRET_KEY`, or an external OpenBao / Vault). They are **write-only**: no page and no API returns them, and they never reach the browser or the audit log. A credential used by a host cannot be deleted.",
       },
+      {
+        t: "p",
+        text: "**By reference**: when the server is connected to an OpenBao / Vault (`JANUS_BAO_EXTERNAL_PREFIXES`), tick *By reference* in **New credential** and give the mount, the path and the field of a secret that other people already keep there. Janus-Ops stores **only the pointer**, reads the latest version each time it is used, and never writes, rotates or deletes it (rotate it where it lives). Only the listed paths can be referenced. Credentials are shared by the whole server, so anybody with the right to use credentials can pick it.",
+      },
       shot("credentials-new", "The New credential form", "A new SSH key: paste the private key (and its passphrase, if it has one). The form checks it and shows its fingerprint afterwards, the same as `ssh-keygen -l`."),
       { t: "h", text: "Show a secret" },
       {
@@ -271,7 +275,7 @@ export const GUIDE: GuideSection[] = [
         t: "list",
         items: [
           "**Overview**: quorum, nodes, storage and every VM and container, with start, shutdown, reboot and stop.",
-          "**Guest actions**: snapshots, clone, migration, task logs and a **console in the browser** (LXC, VM serial port, node shell).",
+          "**Guest actions**: snapshots, clone, migration, task logs and a **console in the browser** (LXC, VM serial port or **graphical (noVNC)**, node shell).",
           "**Deploy VM**: creates a VM from a cloud image with cloud-init (needs `proxmox.manage`). Pick the node (the least loaded one is suggested), name, ID, memory (`1GB`, `16GB`…), disk size, datastore (Ceph included), image and network. Images are read from the storages of the node, in the directory `JANUS_PVE_IMAGES_PATH` if set.",
           "**Cloud-init**: profiles of settings for new VMs — sudo without password, SSH with password, guest agent, keyboard, DNS, proxy, CA certificates and custom commands — each with its own switch. **Upload YAML** builds a profile from a cloud-config file you already use (users and passwords are dropped). In **Deploy VM** pick a profile and switch each block on or off for that VM. The Proxmox node needs the SSH capability: the file is written to the Snippets folder of a storage.",
           "**Backups**: audits the vzdump archives — no backup, a failed one, too old for the job's schedule, or not covered by any job.",
@@ -495,9 +499,26 @@ export const GUIDE: GuideSection[] = [
       shot("gitops", "GitOps stacks", "Each stack points a Compose file in a Git repository at a Docker host. The page lists the stacks and, for the selected one, its deploys."),
       {
         t: "p",
-        text: "Create a stack with **New stack**: a **name**, the **node** it runs on (it needs the Janus agent), the **repository** address (https), an optional **access token** from the vault for a private repository, the **branch** and the **Compose file**. **Deploy now** pulls the repository and brings the stack to the committed state; every deploy is recorded with its commit and result.",
+        text: "Create a stack with **New stack**: a **name**, the **node** it runs on, how to **reach** it (through the Janus agent with exec allowed, or **over SSH** with no agent, using the node's SSH capability), the **repository** address (`https://…`, or `git@host:org/repo.git` / `ssh://…`), an optional credential for a private repository (a **user + token or password** for https, a **deploy key** for ssh: it is put on the node for the run only and removed afterwards), the **branch** and the **Compose file**. **Deploy now** pulls the repository and brings the stack to the committed state; every deploy is recorded with its commit and result.",
       },
       shot("gitops-new", "The New GitOps stack form", "The form for a new stack."),
+    ],
+  },
+  {
+    id: "rdp",
+    group: "Automation",
+    title: "Remote desktop",
+    summary: "RDP to Windows, or to Linux hosts that run xrdp, in the browser.",
+    needs: "`rdp.connect` (operators by default); the node needs the RDP capability",
+    blocks: [
+      {
+        t: "p",
+        text: "Add the **Remote desktop (RDP)** capability to a node (port 3389, security mode, certificate check, domain) with a credential of kind **RDP user + password**; for a domain account write `CORP\\jane`. Then open **Remote desktop** and press **Connect**. The session runs through **guacd**, a sidecar container of the `rdp` profile of the stack (`COMPOSE_PROFILES=rdp`). The address and the password come from the inventory and the vault: the browser never sees the password and cannot choose another target. Every session is written to the audit log.",
+      },
+      {
+        t: "tip",
+        text: "Windows needs Remote Desktop enabled; Linux needs xrdp. Windows and xrdp present a self-signed certificate, so the capability accepts it by default: turn that off if your hosts have a trusted one. guacd must be able to reach the host's port (it is not reached through the agent).",
+      },
     ],
   },
   {

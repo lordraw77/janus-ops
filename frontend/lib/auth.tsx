@@ -37,6 +37,7 @@ export type Permission =
   | "archive.manage"
   | "gitops.manage"
   | "gitops.deploy"
+  | "rdp.connect"
   | "workflow.manage"
   | "workflow.run"
   | "workflow.approve";

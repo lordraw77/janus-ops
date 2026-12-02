@@ -74,6 +74,7 @@ const DEFAULT_CONFIG: Record<CapabilityKind, Record<string, string | boolean>> =
   proxmox: { port: "8006", verify_tls: true, node_name: "" },
   docker: { via: "agent" },
   snmp: { version: "v2c", port: "161", security_level: "authPriv", auth_protocol: "SHA256", priv_protocol: "AES128" },
+  rdp: { port: "3389", security: "any", ignore_cert: true, domain: "" },
 };
 
 function initialCaps(node: InventoryNode | null): Record<CapabilityKind, CapState> {
@@ -337,6 +338,35 @@ function NodeDialog({
                             </Field>
                           </>
                         )}
+                      </>
+                    )}
+                    {kind === "rdp" && (
+                      <>
+                        <Field label="Port">
+                          <TextInput inputMode="numeric" value={String(c.config.port)} onChange={(e) => setConfig(kind, "port", e.target.value)} />
+                        </Field>
+                        <Field label="Security">
+                          <select value={String(c.config.security)} onChange={(e) => setConfig(kind, "security", e.target.value)} className={SELECT}>
+                            <option value="any">Negotiate (any)</option>
+                            <option value="nla">NLA</option>
+                            <option value="nla-ext">NLA extended</option>
+                            <option value="tls">TLS</option>
+                            <option value="rdp">RDP (legacy, xrdp)</option>
+                          </select>
+                        </Field>
+                        <Field label="Domain" hint="Or write DOMAIN\user in the credential">
+                          <TextInput value={String(c.config.domain)} onChange={(e) => setConfig(kind, "domain", e.target.value)} />
+                        </Field>
+                        <label className="col-span-2 flex items-center gap-2 text-xs">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(c.config.ignore_cert)}
+                            onChange={(e) => setConfig(kind, "ignore_cert", e.target.checked)}
+                            className="accent-primary"
+                          />
+                          Accept a self-signed certificate (Windows and xrdp present one)
+                        </label>
+                        <p className="col-span-2 text-[11px] text-fg-muted">Needs the guacd sidecar (compose profile <code>rdp</code>). Works on Windows and on Linux hosts that run xrdp.</p>
                       </>
                     )}
                     {kind === "agent" && (

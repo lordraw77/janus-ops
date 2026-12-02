@@ -20,14 +20,15 @@ export const KIND_LABELS: Record<string, string> = {
   proxmox_password: "Proxmox user + password",
   fritzbox_password: "FRITZ!Box user + password",
   postgres_password: "PostgreSQL role + password",
-  git_token: "Git access token (https)",
+  git_token: "Git user + token or password (https)",
+  rdp_password: "RDP (Windows / xrdp) user + password",
   docker_registry: "Docker registry",
   snmp_v3: "SNMPv3",
   notification_secret: "Notification secret",
   generic: "Generic secret",
 };
 
-export type CapabilityKind = "ssh" | "agent" | "proxmox" | "docker" | "snmp";
+export type CapabilityKind = "ssh" | "agent" | "proxmox" | "docker" | "snmp" | "rdp";
 
 export type Capability = {
   kind: CapabilityKind;
@@ -87,5 +88,6 @@ export const CAPABILITIES: Record<CapabilityKind, { label: string; credentials: 
   proxmox: { label: "Proxmox node", credentials: ["proxmox_token", "proxmox_password"], required: true },
   docker: { label: "Docker host", credentials: [], required: false },
   snmp: { label: "SNMP device", credentials: ["snmp_v3", "generic"], required: true },
+  rdp: { label: "Remote desktop (RDP)", credentials: ["rdp_password"], required: true },
 };
 

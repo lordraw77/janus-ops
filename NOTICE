@@ -2,3 +2,8 @@ Janus-Ops
 Copyright 2026 The Janus-Ops Authors
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party components shipped with or used by the web console:
+- noVNC (@novnc/novnc 1.7.0), Mozilla Public License 2.0 (a dependency, unmodified).
+- guacamole-common-js 1.6.0, Apache License 2.0. The RDP gateway talks to guacd (Apache Guacamole
+  proxy daemon, Apache License 2.0), which runs as a separate container (compose profile `rdp`).

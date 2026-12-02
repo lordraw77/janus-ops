@@ -182,6 +182,7 @@ def test_builtin_roles_seeded(migrated: None) -> None:
         ("operator", "monitoring.manage"),
         ("operator", "proxmox.console"),
         ("operator", "proxmox.manage"),
+        ("operator", "rdp.connect"),
         ("operator", "sftp.transfer"),
         ("operator", "ssh.connect"),
         ("operator", "workflow.approve"),

@@ -11,3 +11,9 @@ declare module "@novnc/novnc" {
     sendCtrlAltDel(): void;
   }
 }
+
+declare module "guacamole-common-js" {
+  /* eslint-disable @typescript-eslint/no-explicit-any */
+  const Guacamole: any;
+  export default Guacamole;
+}
