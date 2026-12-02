@@ -17,6 +17,7 @@ from starlette.websockets import WebSocketDisconnect
 from janus_ops import audit
 from janus_ops import scope as node_scope
 from janus_ops.admin.common import record
+from janus_ops.agents import exec as node_exec
 from janus_ops.ai import config_store
 from janus_ops.ai.gateway import Gateway
 from janus_ops.ai.iac import sha256
@@ -27,6 +28,8 @@ from janus_ops.auth.sessions import Session
 from janus_ops.containers import compose_ai, docker
 from janus_ops.containers.access import DockerAccess, DockerHost
 from janus_ops.containers.docker import DockerError, LogDemuxer, check_name, path
+from janus_ops.gitops.deploy import Runner as GitopsRunner
+from janus_ops.gitops.deploy import Stack as GitopsStack
 from janus_ops.terminal.router import _same_origin
 
 log = logging.getLogger(__name__)
@@ -708,6 +711,59 @@ def _compose_script(files: list[str], action: str, project: str) -> str:
     return f"docker compose -p '{project}' {flags} {action}"
 
 
+NODE_CONTENT_MAX = 100_000  # one argv element is capped near 128 KiB on Linux
+
+
+async def _node_compose(
+    request: Request, host: DockerHost, name: str, directory: str, file: str, content: str
+) -> tuple[int, str] | None:
+    """Writes the file and runs the node's own `docker compose` (agent exec or SSH). None when the
+    node cannot do it (exec not allowed, no compose plugin, file too large for one argument): the
+    caller then uses the helper container."""
+    if len(content.encode()) > NODE_CONTENT_MAX:
+        return None
+    state = request.app.state
+    stack = GitopsStack(
+        id=str(uuid.uuid4()),
+        name=name,
+        node_id=host.node_id,
+        repo_url="",
+        branch="",
+        compose_file="",
+        via=host.via,
+    )
+    runner = GitopsRunner(state.engine, state.agents, state.vault, state.settings, stack)
+    try:
+        if host.via == "agent":
+            async with state.engine.connect() as conn:
+                if not await node_exec.policy_allows_exec(conn, host.node_id):
+                    return None
+        probe = await runner.run(["docker", "compose", "version"], 20)
+        if probe.exit_code != 0:
+            return None
+        write = [
+            "sh",
+            "-c",
+            'umask 022 && mkdir -p "$1" && printf %s "$2" > "$3"',
+            "sh",
+            directory,
+            content,
+            file,
+        ]
+        compose = ["docker", "compose", "-p", name, "-f", file]
+        out = ""
+        for argv in (write, [*compose, "config", "-q"], [*compose, "up", "-d"]):
+            result = await runner.run(argv, 300)
+            out += result.output
+            if result.exit_code != 0:
+                return result.exit_code or 1, out
+        return 0, out
+    except node_exec.ExecError:
+        return None
+    finally:
+        runner.close()
+
+
 def _body_text(content: str) -> str:
     if len(content.encode()) > COMPOSE_MAX:
         raise HTTPException(413, "compose_too_large")
@@ -853,7 +909,9 @@ async def stack_create(
     request: Request, node_id: uuid.UUID, session: Manager, body: dict[str, Any]
 ) -> dict[str, Any]:
     """Create a stack from a pasted Compose file: saved under `STACKS_ROOT/<name>` on the
-    host, then `docker compose up -d`."""
+    host, then `docker compose up -d`. `runner`: `node` runs the `docker compose` CLI of the node
+    (agent exec or SSH), `helper` a throwaway docker-cli container (needs the image), `auto`
+    (default) tries the node first and falls back to the helper."""
     host, opener = await _opener(request, node_id, session)
     name = str(body.get("name", ""))
     if not PROJECT_NAME.match(name):
@@ -872,26 +930,37 @@ async def stack_create(
         )
         if existing:
             raise HTTPException(409, "stack_exists")
-        script = (
-            'mkdir -p "$DIR" && printf %s "$CONTENT" > "$FILE" && '
-            + _compose_script([file], "config -q", name)
-            + " && "
-            + _compose_script([file], "up -d", name)
-        )
-        code, out = await _helper(
-            opener,
-            script,
-            STACKS_ROOT,
-            writable=True,
-            env={"DIR": directory, "FILE": file, "CONTENT": content},
-            socket=True,
-        )
+        mode = str(body.get("runner", "auto"))
+        if mode not in ("auto", "node", "helper"):
+            raise HTTPException(422, "invalid_runner")
+        done = None
+        if mode != "helper":
+            done = await _node_compose(request, host, name, directory, file, content)
+            if done is None and mode == "node":
+                raise HTTPException(422, "node_cli_unavailable")
+        used = "node" if done is not None else "helper"
+        if done is None:
+            script = (
+                'mkdir -p "$DIR" && printf %s "$CONTENT" > "$FILE" && '
+                + _compose_script([file], "config -q", name)
+                + " && "
+                + _compose_script([file], "up -d", name)
+            )
+            done = await _helper(
+                opener,
+                script,
+                STACKS_ROOT,
+                writable=True,
+                env={"DIR": directory, "FILE": file, "CONTENT": content},
+                socket=True,
+            )
+        code, out = done
     except DockerError as exc:
         raise _http_error(exc) from None
     if code != 0:
         raise HTTPException(422, f"compose_failed:{out.strip()[-500:]}")
     await record(request, session, "containers.stack_created", "stack", f"{host.node_name}/{name}")
-    return {"name": name, "path": file, "output": out}
+    return {"name": name, "path": file, "output": out, "runner": used}
 
 
 @router.post("/{node_id}/stacks/{project}/{action}")
