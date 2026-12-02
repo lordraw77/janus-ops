@@ -52,6 +52,7 @@ from janus_ops.monitoring import (
 from janus_ops.monitoring import router as monitoring
 from janus_ops.proxmox import router as proxmox
 from janus_ops.proxmox.access import ProxmoxAccess
+from janus_ops.rdp.router import router as rdp
 from janus_ops.terminal import router as terminal
 from janus_ops.terminal import sftp, snippets
 from janus_ops.transit import build_external, build_kv
@@ -265,6 +266,7 @@ def create_app(
         workflows,
         containers.router,
         proxmox.router,
+        rdp,
         ansible,
         ai_copilot,
         gitops,

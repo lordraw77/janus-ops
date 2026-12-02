@@ -212,6 +212,12 @@ class Settings(BaseSettings):
         default=300, ge=0, le=3600, description="How long unwrapped data keys stay in memory"
     )
 
+    # --- RDP in the browser: the guacd sidecar (compose profile `rdp`)
+    guacd_addr: str = Field(
+        default="guacd:4822", pattern=r"^[A-Za-z0-9._-]+:[0-9]{1,5}$", description="host:port"
+    )
+    rdp_max_session_s: int = Field(default=8 * 3600, ge=60, le=7 * 24 * 3600)
+
     # --- Break-glass local account (FR-06)
     breakglass_username: str = Field(default="breakglass", pattern=r"^[a-z0-9._-]{3,64}$")
 

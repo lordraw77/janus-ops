@@ -40,7 +40,7 @@ Reader = Annotated[Session, Depends(require_permission("inventory.read"))]
 ServiceKind = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")]
 # kinds that are also capabilities (the `docker` capability is a socket, the `docker` service
 # is the engine): a template's `requires` of these means the capability
-CAPABILITY_KINDS = frozenset({"agent", "ssh", "proxmox", "docker", "snmp"})
+CAPABILITY_KINDS = frozenset({"agent", "ssh", "proxmox", "docker", "snmp", "rdp"})
 NAME = r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$"
 MAX_SERVICES = 20
 

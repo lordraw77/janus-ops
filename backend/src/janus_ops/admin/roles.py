@@ -31,8 +31,8 @@ class ScopeRule(BaseModel):
     tags: list[uuid.UUID] = Field(default_factory=list, max_length=200)
     groups: list[uuid.UUID] = Field(default_factory=list, max_length=200)
     capabilities: list[
-        Literal["ssh", "agent", "proxmox", "docker", "snmp", "fritzbox", "postgres"]
-    ] = Field(default_factory=list, max_length=7)
+        Literal["ssh", "agent", "proxmox", "docker", "snmp", "rdp", "fritzbox", "postgres"]
+    ] = Field(default_factory=list, max_length=8)
     nodes: list[uuid.UUID] = Field(default_factory=list, max_length=500)
 
 

@@ -2,7 +2,8 @@
 
 A node is an IP or FQDN with an environment, tags, groups, an optional parent (dependency for
 alert suppression, FR-32), capabilities (how Janus-Ops reaches it: ssh, agent, proxmox, docker,
-snmp) and services (what it runs, read over the network: PostgreSQL, FRITZ!Box; see services.py).
+snmp, rdp) and services (what it runs, read over the network: PostgreSQL, FRITZ!Box; see
+services.py).
 Each capability has a validated configuration and, where needed, a vault credential of a
 compatible kind.
 """
@@ -40,7 +41,7 @@ Reader = Annotated[Session, Depends(require_permission("inventory.read"))]
 Manager = Annotated[Session, Depends(require_permission("inventory.manage"))]
 
 Environment = Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,31}$")]  # a row of `environment`
-CapabilityKind = Literal["ssh", "agent", "proxmox", "docker", "snmp"]
+CapabilityKind = Literal["ssh", "agent", "proxmox", "docker", "snmp", "rdp"]
 
 NODE_NAME = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$"
 _HOST_LABEL = re.compile(r"^(?!-)[A-Za-z0-9-]{1,63}(?<!-)$")
@@ -83,6 +84,17 @@ class SnmpConfig(_Config):
     priv_protocol: Literal["AES128", "AES256"] = "AES128"
 
 
+class RdpConfig(_Config):
+    """Remote desktop of Windows (built in) or Linux (xrdp), reached through the guacd sidecar."""
+
+    port: int = Field(default=3389, ge=1, le=65535)
+    # any = negotiate; nla = network level authentication only; tls; rdp = legacy RDP security
+    security: Literal["any", "nla", "nla-ext", "tls", "rdp"] = "any"
+    # Windows and xrdp present self-signed certificates: the check is off unless you turn it on
+    ignore_cert: bool = True
+    domain: str | None = Field(default=None, max_length=255, pattern=r"^[^\s\\]+$")
+
+
 # kind -> (config model, credential kinds accepted, credential required)
 RULES: dict[str, tuple[type[_Config], frozenset[str], bool]] = {
     "ssh": (SshConfig, frozenset({"ssh_key", "ssh_password"}), True),
@@ -90,6 +102,7 @@ RULES: dict[str, tuple[type[_Config], frozenset[str], bool]] = {
     "proxmox": (ProxmoxConfig, frozenset({"proxmox_token", "proxmox_password"}), True),
     "docker": (DockerConfig, frozenset(), False),
     "snmp": (SnmpConfig, frozenset({"snmp_v3", "generic"}), True),
+    "rdp": (RdpConfig, frozenset({"rdp_password"}), True),
 }
 
 

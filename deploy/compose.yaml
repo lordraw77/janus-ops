@@ -7,6 +7,8 @@
 #   lan-watch    LAN scanner on the host network (ARP/ping sweeps for Network watch) and the loopback
 #                relay it uses to reach the database.
 #   openbao      An OpenBao that unseals itself, as master key or KV (docs/OPENBAO.md).
+#   rdp          guacd (Apache Guacamole proxy daemon): remote desktops (RDP) in the browser, on nodes with the
+#                `rdp` capability (Windows, or Linux with xrdp). Reachable only by the app, on its own network.
 # Still separate files, because they change settings of the app itself and not add a service:
 # compose.build.yaml, compose.release.yaml, compose.mcp.yaml, compose.external-directory.yaml.
 name: janus-ops
@@ -62,6 +64,8 @@ services:
       JANUS_BAO_SECRET_ID: ${JANUS_BAO_SECRET_ID:-}
       JANUS_BAO_TRANSIT_MOUNT: ${JANUS_BAO_TRANSIT_MOUNT:-transit}
       JANUS_BAO_TRANSIT_KEY: ${JANUS_BAO_TRANSIT_KEY:-janus-kek}
+      # Credentials by reference: read-only KV paths other people own (e.g. secret/shared). Empty: off
+      JANUS_BAO_EXTERNAL_PREFIXES: ${JANUS_BAO_EXTERNAL_PREFIXES:-}
       JANUS_BAO_KV_MOUNT: ${JANUS_BAO_KV_MOUNT:-secret}
       JANUS_BAO_KV_PREFIX: ${JANUS_BAO_KV_PREFIX:-janus-ops}
       JANUS_BAO_CA_FILE: ${JANUS_BAO_CA_FILE:-}
@@ -111,7 +115,7 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    networks: [edge, backend]
+    networks: [edge, backend, rdp]
 
   # One-shot: database migrations, then the initial administrator (created only if missing)
   setup:
@@ -285,6 +289,18 @@ services:
         condition: service_healthy
     networks: [backend, edge]
 
+  # ---------------------------------------------------------------- profile rdp
+  # guacd does the RDP work for the web console (the app speaks the Guacamole protocol to it on 4822).
+  # It has no authentication, so it sits on its own network with the app only and publishes nothing;
+  # that network is not internal because guacd must reach the RDP hosts of your LAN.
+  guacd:
+    profiles: [rdp]
+    image: guacamole/guacd:1.6.0
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [rdp]
+
   # ---------------------------------------------------------------- profile openbao
   # OpenBao (raft storage, internal TLS) that unseals itself with a static key (docs/OPENBAO.md).
   # Set up with scripts/openbao-setup.sh, which also writes the JANUS_BAO_* values to deploy/.env.
@@ -319,6 +335,7 @@ networks:
   edge:
   backend:
     internal: true
+  rdp:
   ldap_ui:
 
 volumes:

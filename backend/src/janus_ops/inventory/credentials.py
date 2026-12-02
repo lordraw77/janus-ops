@@ -45,6 +45,7 @@ Kind = Literal[
     "fritzbox_password",
     "postgres_password",
     "git_token",
+    "rdp_password",
     "docker_registry",
     "snmp_v3",
     "notification_secret",
@@ -91,6 +92,11 @@ class CredentialUpdate(BaseModel):
 # Proxmox user ids carry their realm: root@pam, admin@pve; API tokens add "!<token id>"
 _PVE_USER = r"[^\s@:!]+@[A-Za-z0-9][A-Za-z0-9._-]*"
 USERNAME_RULES: dict[str, tuple[re.Pattern[str], str]] = {
+    # the Windows or xrdp account: `user`, `DOMAIN\\user` or `user@domain`
+    "rdp_password": (
+        re.compile(r"^[^\x00-\x1f]{1,256}$"),
+        "the account, e.g. Administrator or CORP\\jane",
+    ),
     # SNMPv3 user names are at most 32 octets (RFC 3414); no spaces
     "snmp_v3": (re.compile(r"^[A-Za-z0-9._@-]{1,32}$"), "SNMPv3 user name, up to 32 characters"),
     "proxmox_password": (re.compile(rf"^{_PVE_USER}$"), "user@realm, e.g. root@pam"),
