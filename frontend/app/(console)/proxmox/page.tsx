@@ -29,6 +29,7 @@ import { ProxmoxDeploy } from "@/components/ProxmoxDeploy";
 import { FilterBar } from "@/components/FilterBar";
 import { SortTh } from "@/components/SortTh";
 import type { TerminalStatus } from "@/components/TerminalView";
+import type { VncStatus } from "@/components/VncView";
 import { Alert, Button, Card, Field, Loading, Modal, Select, TextInput } from "@/components/ui";
 import { formatBytes, formatDuration } from "@/lib/agents";
 import { api, message, useResource } from "@/lib/api";
@@ -51,6 +52,7 @@ import {
 } from "@/lib/proxmox";
 
 // xterm.js touches `window`: load it in the browser only
+const VncView = dynamic(() => import("@/components/VncView").then((m) => m.VncView), { ssr: false });
 const TerminalView = dynamic(() => import("@/components/TerminalView").then((m) => m.TerminalView), { ssr: false });
 
 type Tab = "guests" | "nodes" | "backups" | "tasks" | "deploy" | "profiles";
@@ -202,19 +204,42 @@ function TaskTray({ clusterKey, tasks, onDone, onOpen, onDismiss }: { clusterKey
 
 function ConsoleDialog({ clusterKey, target, onClose }: { clusterKey: string; target: ConsoleTarget; onClose: () => void }) {
   const [status, setStatus] = useState<TerminalStatus>({ state: "connecting" });
+  const [vncStatus, setVncStatus] = useState<VncStatus>({ state: "connecting" });
+  const [mode, setMode] = useState<"serial" | "graphic">(target.kind === "qemu" ? "graphic" : "serial");
   const params: Record<string, string> = { pvenode: target.pvenode, kind: target.kind };
   if (target.vmid) params.vmid = String(target.vmid);
+  const line =
+    mode === "serial"
+      ? status.state === "connected" ? `connected · ${status.user}` : status.state === "error" ? message(status.code) : status.state === "closed" ? `closed (${status.reason})` : "connecting…"
+      : vncStatus.state === "connected" ? "connected" : vncStatus.state === "error" ? message(vncStatus.code) : vncStatus.state === "closed" ? `closed (${vncStatus.reason})` : "connecting…";
   return (
     <Modal title={`Console · ${target.title}`} onClose={onClose} wide>
       <div>
+        {target.kind === "qemu" && (
+          <div className="mb-2 flex gap-1 text-xs">
+            <Button variant={mode === "graphic" ? "primary" : undefined} onClick={() => setMode("graphic")}>Graphical (VNC)</Button>
+            <Button variant={mode === "serial" ? "primary" : undefined} onClick={() => setMode("serial")}>Serial</Button>
+          </div>
+        )}
         <div className="mb-1 font-mono text-[10px] text-fg-muted">
-          {status.state === "connected" ? `connected · ${status.user}` : status.state === "error" ? message(status.code) : status.state === "closed" ? `closed (${status.reason})` : "connecting…"}
+          {line}
           {" · recorded in the audit log"}
         </div>
         <div className="h-[60vh] rounded bg-canvas p-1">
-          <TerminalView nodeId={clusterKey} active onStatus={setStatus} wsPath="/api/v1/proxmox/console/ws" extraParams={params} />
+          {mode === "serial" ? (
+            <TerminalView nodeId={clusterKey} active onStatus={setStatus} wsPath="/api/v1/proxmox/console/ws" extraParams={params} />
+          ) : (
+            <VncView
+              key={`${target.pvenode}/${target.vmid}`}
+              ticketPath={`/proxmox/${clusterKey}/console/vnc`}
+              ticketBody={{ pvenode: target.pvenode, vmid: target.vmid }}
+              wsPath="/proxmox/console/vnc/ws"
+              onStatus={setVncStatus}
+            />
+          )}
         </div>
-        {target.kind === "qemu" && <p className="mt-1 text-[10px] text-fg-muted">VM consoles use the serial port (serial0 = socket): the guest needs a getty on ttyS0.</p>}
+        {target.kind === "qemu" && mode === "serial" && <p className="mt-1 text-[10px] text-fg-muted">The serial console needs a serial port (serial0 = socket) and a getty on ttyS0; the graphical console does not.</p>}
+        {target.kind === "lxc" && <p className="mt-1 text-[10px] text-fg-muted">Containers have no graphical console; this is the text console.</p>}
       </div>
     </Modal>
   );
@@ -281,7 +306,7 @@ function GuestDialog({
             {guest.lock ? ` · locked (${guest.lock})` : ""}
           </span>
           {can("proxmox.console") && guest.status === "running" && (
-            <Button className="ml-auto" onClick={onConsole} disabled={guest.type === "qemu" && detail.data !== null && !detail.data.serial} title={guest.type === "qemu" && detail.data && !detail.data.serial ? "Add a serial port (serial0: socket) to the VM to use the console" : undefined}>
+            <Button className="ml-auto" onClick={onConsole} >
               <SquareTerminal className="h-3 w-3" aria-hidden /> Console
             </Button>
           )}

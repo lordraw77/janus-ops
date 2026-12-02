@@ -143,6 +143,8 @@ class Pve(BaseHTTPRequestHandler):
         }
         if method == "POST" and path == "/nodes/pve/qemu/101/status/reboot":
             return self._reply(200, "UPID:pve:0001:0002:0003:qmreboot:101:root@pam:")
+        if method == "POST" and path == "/nodes/pve/qemu/101/vncproxy":
+            return self._reply(200, {"port": "5900", "ticket": "PVEVNC:abc", "user": "root@pam"})
         if method == "GET" and path in routes:
             return self._reply(200, routes[path])
         return self._reply(404)
@@ -266,6 +268,16 @@ def test_proxmox_cluster(pve: int) -> None:
         )
         assert op.get(f"/api/v1/proxmox/{key}/guests/bad_node/qemu/101").status_code == 422
 
+        # graphical console: a one-time token and the RFB password; bad targets are refused
+        r = op.post(f"/api/v1/proxmox/{key}/console/vnc", json={"pvenode": "pve", "vmid": 101})
+        assert r.status_code == 200, r.text
+        assert r.json()["password"] == "PVEVNC:abc" and len(r.json()["token"]) >= 24
+        assert "POST /nodes/pve/qemu/101/vncproxy" in Pve.calls
+        bad = op.post(
+            f"/api/v1/proxmox/{key}/console/vnc", json={"pvenode": "bad_node", "vmid": 101}
+        )
+        assert bad.status_code == 422
+
         audit = op.get(f"/api/v1/proxmox/{key}/backups").json()
         status = {g["vmid"]: g["status"] for g in audit["guests"]}
         assert status == {101: "ok", 102: "failed"}  # template skipped; 102 from the task log
@@ -280,6 +292,8 @@ def test_proxmox_cluster(pve: int) -> None:
         assert auditor.get(f"/api/v1/proxmox/{key}/overview").status_code == 200
         r = auditor.post(f"/api/v1/proxmox/{key}/guests/pve/qemu/101/status/reboot")
         assert r.status_code == 403
+        v = auditor.post(f"/api/v1/proxmox/{key}/console/vnc", json={"pvenode": "pve", "vmid": 101})
+        assert v.status_code == 403
     events = run_sql("SELECT action, target_id FROM audit_event WHERE action LIKE 'proxmox.%'")
     assert events == [("proxmox.reboot", "lab/101")]
 

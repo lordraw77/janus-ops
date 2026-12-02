@@ -10,6 +10,7 @@ import contextlib
 import json
 import logging
 import re
+import secrets
 import ssl
 import time
 import uuid
@@ -42,6 +43,7 @@ router = APIRouter(prefix="/proxmox", tags=["proxmox"])
 router.include_router(profiles_router.router)
 Reader = Annotated[Session, Depends(require_node_permission("inventory.read", "key"))]
 Manager = Annotated[Session, Depends(require_node_permission("proxmox.manage", "key"))]
+Console = Annotated[Session, Depends(require_node_permission("proxmox.console", "key"))]
 
 GuestType = Literal["qemu", "lxc"]
 PowerAction = Literal["start", "shutdown", "reboot", "stop", "suspend", "resume"]
@@ -50,6 +52,7 @@ SNAPSHOT = r"^[A-Za-z][A-Za-z0-9_-]{1,39}$"
 UPID = re.compile(r"^UPID:[A-Za-z0-9-]{1,63}:[0-9A-Fa-f:]+:[A-Za-z0-9_-]+:[^/\s]*:[^/\s]+:$")
 HIDDEN_CONFIG = {"cipassword"}  # PVE masks it already; never pass it on
 CONSOLE_IDLE_S = 1800
+VNC_TICKET_TTL_S = 20  # PVE's vncproxy port waits only a few seconds for the first connection
 STATUS = {
     "no_proxmox_capability": 404,
     "no_credential": 409,
@@ -941,4 +944,148 @@ async def console_ws(
         )
         with contextlib.suppress(RuntimeError, WebSocketDisconnect):
             await ws.send_text(json.dumps({"type": "closed", "reason": reason}))
+            await ws.close()
+
+
+# ---------------------------------------------------------------- graphical console (noVNC)
+
+
+def _vnc_tickets(app: Any) -> dict[str, dict[str, Any]]:
+    if not hasattr(app.state, "vnc_tickets"):
+        app.state.vnc_tickets = {}
+    tickets: dict[str, dict[str, Any]] = app.state.vnc_tickets
+    return tickets
+
+
+class VncRequest(BaseModel):
+    pvenode: NodeName
+    vmid: int = Field(ge=100, le=999_999_999)
+
+
+@router.post("/{key}/console/vnc", responses={404: {}, 502: {}})
+async def vnc_ticket(
+    key: uuid.UUID, body: VncRequest, request: Request, session: Console
+) -> dict[str, Any]:
+    """Opens a VNC proxy for a VM on PVE and returns a one-time `token` for the web socket
+    `/console/vnc/ws` and the `password` noVNC needs for the RFB handshake (PVE's own ticket,
+    valid for this one proxy only). The browser opens the socket right away."""
+    access = _access(request)
+    try:
+        client = await access.client_for(str(key))
+        proxy = await client.post(
+            f"/nodes/{body.pvenode}/qemu/{body.vmid}/vncproxy", {"websocket": True}
+        )
+    except PveError as exc:
+        raise _http(exc) from None
+    tickets = _vnc_tickets(request.app)
+    now = time.monotonic()
+    for k in [k for k, v in tickets.items() if v["expires"] < now]:
+        del tickets[k]
+    token = secrets.token_urlsafe(24)
+    tickets[token] = {
+        "expires": now + VNC_TICKET_TTL_S,
+        "user_id": session.user_id,
+        "key": str(key),
+        "pvenode": body.pvenode,
+        "vmid": body.vmid,
+        "port": proxy["port"],
+        "ticket": proxy["ticket"],
+        "user": proxy["user"],
+    }
+    return {"token": token, "password": proxy["ticket"]}
+
+
+@router.websocket("/console/vnc/ws")
+async def vnc_ws(ws: WebSocket, token: str) -> None:
+    """Relays the RFB stream between noVNC and PVE's `vncwebsocket` (binary frames, untouched).
+    The token comes from `vnc_ticket`, is single-use and belongs to the user who asked for it.
+    Audited at start and end."""
+    await ws.accept(subprotocol="binary" if "binary" in ws.scope.get("subprotocols", []) else None)
+    session = await _ws_session(ws, "proxmox.console")
+    if session is None:
+        return
+    tickets = _vnc_tickets(ws.app)
+    grant = tickets.pop(token, None)
+    if grant is None or grant["expires"] < time.monotonic() or grant["user_id"] != session.user_id:
+        return await _close(ws, "invalid_token", 4400)
+    async with ws.app.state.engine.connect() as conn:
+        if not await node_scope.allows(conn, session, uuid.UUID(grant["key"])):
+            return await _close(ws, "not_found", 4404)
+    access = _access(ws)
+    try:
+        cluster = await access.cluster(grant["key"])
+        client = await access.client_for(grant["key"])
+        headers = await client.headers(unsafe=False)
+    except PveError as exc:
+        return await _close(ws, exc.code, 4502)
+    base = f"/nodes/{grant['pvenode']}/qemu/{grant['vmid']}"
+    query = urlencode({"port": grant["port"], "vncticket": grant["ticket"]})
+    url = f"wss://{client.host}:{client.port}/api2/json{base}/vncwebsocket?{query}"
+    target = f"{cluster.name}/{grant['pvenode']}/{grant['vmid']}"
+    ip = ws.client.host if ws.client else None
+
+    async def audit_event(action: str, payload: dict[str, Any]) -> None:
+        async with ws.app.state.engine.begin() as db:
+            await audit.append(
+                db,
+                action=action,
+                actor_id=session.user_id,
+                actor_name=session.username,
+                source_ip=ip,
+                target_type="proxmox",
+                target_id=target,
+                payload=payload,
+            )
+
+    try:
+        upstream = await ws_connect(
+            url,
+            ssl=ssl_context(client.verify),
+            additional_headers=headers,
+            subprotocols=["binary"],  # type: ignore[list-item]
+            max_size=None,
+            open_timeout=15,
+        )
+    except (OSError, WebSocketException, TimeoutError):
+        return await _close(ws, "pve_console_failed", 4502)
+
+    started = time.monotonic()
+    await audit_event("proxmox.console_started", {"type": "vnc"})
+
+    async def to_browser() -> str:
+        async for msg in upstream:
+            await ws.send_bytes(msg.encode() if isinstance(msg, str) else msg)
+        return "exited"
+
+    async def from_browser() -> str:
+        while True:
+            try:
+                msg = await asyncio.wait_for(ws.receive(), CONSOLE_IDLE_S)
+            except TimeoutError:
+                return "idle"
+            if msg["type"] == "websocket.disconnect":
+                return "closed"
+            data = msg.get("bytes")
+            if data:
+                await upstream.send(data)
+
+    tasks = [asyncio.create_task(c) for c in (to_browser(), from_browser())]
+    reason = "error"
+    try:
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        reason = next(iter(done)).result()
+    except WebSocketException:
+        reason = "upstream_closed"
+    except Exception:
+        log.exception("proxmox vnc console failed")
+    finally:
+        for t in tasks:
+            t.cancel()
+        with contextlib.suppress(Exception):
+            await upstream.close()
+        await audit_event(
+            "proxmox.console_ended",
+            {"type": "vnc", "reason": reason, "duration_s": round(time.monotonic() - started)},
+        )
+        with contextlib.suppress(RuntimeError, WebSocketDisconnect):
             await ws.close()
