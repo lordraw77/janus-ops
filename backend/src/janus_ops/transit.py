@@ -31,7 +31,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from janus_ops.config import Settings
 from janus_ops.crypto import Box, CompositeBox, DecryptionError, SecretBox
-from janus_ops.vault import SecretStore, VaultUnavailable
+from janus_ops.vault import EXT_REF, SecretStore, VaultUnavailable
 
 TRANSIT_PREFIX = b"T"  # first byte of a blob sealed with Transit (local blobs start with 0x01)
 _FORMAT = 1
@@ -284,6 +284,7 @@ class TransitBox:
 
 KV_REF = b"kv1:"  # a secret in KV starts with this: the database keeps only a reference
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_EXT_PATH = re.compile(r"^[A-Za-z0-9_./-]{1,256}$")
 
 
 class KvStore(SecretStore):
@@ -323,6 +324,70 @@ class KvStore(SecretStore):
     def entities(self) -> set[str]:
         """Ids that have a secret under the prefix."""
         return {k.rstrip("/") for k in self._client.kv_list(self._mount, self._prefix)}
+
+
+def external_ref(mount: str, path: str, field: str, passphrase_field: str | None) -> bytes:
+    meta = {"m": mount, "p": path, "f": field}
+    if passphrase_field:
+        meta["pf"] = passphrase_field
+    return EXT_REF + json.dumps(meta).encode()
+
+
+class ExternalKv:
+    """Credentials 'by reference' (FR-86): the content stays where its owners keep it, in the KV
+    v2 engine of the same OpenBao / Vault. Janus-Ops stores only mount, path and field names,
+    reads the latest version each time and never writes, rotates or deletes it. Only paths under
+    the configured allow-list can be referenced, and never Janus-Ops's own prefix (the secrets of
+    its other records)."""
+
+    def __init__(self, client: TransitClient, allowed: list[str], own: str) -> None:
+        self._client = client
+        self._allowed = [a.strip("/") for a in allowed if a.strip("/")]
+        self._own = own.strip("/")
+
+    @property
+    def prefixes(self) -> list[str]:
+        return list(self._allowed)
+
+    def check(self, mount: str, path: str) -> None:
+        """Raises DecryptionError unless `mount/path` is under the allow-list."""
+        full = f"{mount.strip('/')}/{path.strip('/')}"
+        if not _EXT_PATH.fullmatch(full) or ".." in full.split("/"):
+            raise DecryptionError("invalid path")
+        if full == self._own or full.startswith(self._own + "/"):
+            raise DecryptionError("the path belongs to Janus-Ops itself")
+        if not any(full == a or full.startswith(a + "/") for a in self._allowed):
+            raise DecryptionError("the path is not in the allowed list")
+
+    def read(self, ref: bytes) -> dict[str, Any]:
+        try:
+            meta = json.loads(ref[len(EXT_REF) :])
+            mount, path, field = str(meta["m"]), str(meta["p"]), str(meta["f"])
+            pfield = str(meta["pf"]) if meta.get("pf") else None
+        except (ValueError, KeyError, TypeError):
+            raise DecryptionError("unreadable reference") from None
+        self.check(mount, path)
+        data = self._client.kv_read(mount, path, 0)  # 0 = the latest version
+        value = data.get(field)
+        if not isinstance(value, str) or not value:
+            raise DecryptionError("the field is missing in the secret")
+        out: dict[str, Any] = {"secret": value}
+        if pfield:
+            pass_value = data.get(pfield)
+            if isinstance(pass_value, str) and pass_value:
+                out["passphrase"] = pass_value
+        return out
+
+
+def build_external(settings: Settings) -> ExternalKv | None:
+    """The reader of external secrets, or None when no allow-list is configured."""
+    allowed = [p for p in settings.bao_external_prefixes.split(",") if p.strip()]
+    if not allowed:
+        return None
+    client = _client(settings)
+    if client is None:
+        raise ValueError("the secret manager is not configured")
+    return ExternalKv(client, allowed, f"{settings.bao_kv_mount}/{settings.bao_kv_prefix}")
 
 
 def _transit_box(settings: Settings) -> TransitBox | None:

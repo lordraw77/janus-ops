@@ -262,3 +262,57 @@ def test_kv_is_off_unless_the_backend_says_so() -> None:
         for bad in ("../escape", "a/b", "", "x" * 65):
             with pytest.raises(DecryptionError, match="invalid id"):
                 kv.write(bad, {"secret": "x"})  # an id cannot reach outside its own path
+
+
+# ---------------------------------------------------------------- by reference (FR-86)
+def _ext_vault(bao: FakeBao, prefixes: str = "secret/shared") -> Vault:
+    from janus_ops.transit import build_external
+
+    s = _settings(bao, bao_external_prefixes=prefixes)
+    return Vault(build_box(s), None, build_external(s))
+
+
+def test_a_reference_reads_the_latest_version_and_never_writes() -> None:
+    from janus_ops.transit import external_ref
+
+    with fake_bao() as bao:
+        bao.kv["shared/net/switch"] = [{"pw": "old"}, {"pw": "new", "pp": "phrase"}]
+        vault = _ext_vault(bao)
+        ref = external_ref("secret", "shared/net/switch", "pw", "pp")
+        got = vault.reveal("any-id", ref, b"", b"")
+        assert got == {"secret": "new", "passphrase": "phrase"}
+        assert bao.kv["shared/net/switch"][-1]["pw"] == "new"  # untouched
+        assert bao.count("kv_write") == 0 and bao.count("kv_delete") == 0
+        bao.kv["shared/net/switch"].append({"pw": "rotated by its owners"})
+        assert vault.reveal("x", ref, b"", b"")["secret"] == "rotated by its owners"
+
+
+def test_a_reference_outside_the_allow_list_or_in_our_own_prefix_is_refused() -> None:
+    from janus_ops.transit import external_ref
+
+    with fake_bao() as bao:
+        bao.kv["other/team"] = [{"pw": "x"}]
+        bao.kv["shared/a"] = [{"pw": "x"}]
+        bao.kv["janus-ops/1111"] = [{"secret": "ours"}]
+        vault = _ext_vault(bao, "secret/shared,secret/janus-ops")
+        for mount, path in (
+            ("secret", "other/team"),  # not allowed
+            ("secret", "janus-ops/1111"),  # allowed by the list, but it is our own prefix
+            ("secret", "shared/../other/team"),  # traversal
+            ("secret", "sharedx/a"),  # a prefix match must stop at a path boundary
+        ):
+            with pytest.raises(DecryptionError):
+                vault.reveal("i", external_ref(mount, path, "pw", None), b"", b"")
+        assert vault.reveal("i", external_ref("secret", "shared/a", "pw", None), b"", b"")
+        with pytest.raises(DecryptionError):  # the field is not there
+            vault.reveal("i", external_ref("secret", "shared/a", "nope", None), b"", b"")
+
+
+def test_references_are_off_without_an_allow_list() -> None:
+    from janus_ops.transit import build_external, external_ref
+
+    with fake_bao() as bao:
+        assert build_external(_settings(bao)) is None
+        vault = Vault(build_box(_settings(bao)))
+        with pytest.raises(VaultUnavailable):
+            vault.reveal("i", external_ref("secret", "shared/a", "pw", None), b"", b"")

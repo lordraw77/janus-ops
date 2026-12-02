@@ -358,3 +358,76 @@ def test_channel_secrets_move_under_their_own_namespace() -> None:
         assert Vault(SecretBox(SECRET_KEY)).reveal(vault_id, *_channel_row(cid)) == {
             "token": "bot-token-123"
         }
+
+
+def test_credentials_by_reference_point_at_shared_secrets_and_are_read_only() -> None:
+    with fake_bao() as bao:
+        bao.kv["shared/nas"] = [{"password": "nas-pw-1"}]
+        bao.kv["team-b/db"] = [{"password": "not for us"}]
+        conf = {
+            "secret_backend": "openbao-transit",
+            "bao_addr": bao.addr,
+            "bao_role_id": ROLE_ID,
+            "bao_secret_id": SECRET_ID,
+            "bao_external_prefixes": "secret/shared",
+        }
+        name = f"ref-{uuid.uuid4().hex[:8]}"
+        with signed_in("alice", **conf) as admin:
+            assert admin.get("/api/v1/credentials/external/config").json() == {
+                "enabled": True,
+                "prefixes": ["secret/shared"],
+            }
+            body = {
+                "name": name,
+                "kind": "ssh_password",
+                "username": "ops",
+                "mount": "secret",
+                "path": "shared/nas",
+                "field": "password",
+            }
+            r = admin.post("/api/v1/credentials/external", json=body)
+            assert r.status_code == 201, r.text
+            cid = r.json()["id"]
+            # a path outside the allow-list, one that does not exist, a missing field
+            for bad in ({"path": "team-b/db"}, {"path": "shared/none"}, {"field": "nope"}):
+                r = admin.post(
+                    "/api/v1/credentials/external",
+                    json={**body, "name": name + "x", **bad},
+                )
+                assert r.status_code == 422, r.text
+            # the database holds a pointer, not the secret
+            row = run_sql(
+                "SELECT ciphertext, kek_version FROM credential WHERE id = CAST(:i AS uuid)",
+                {"i": cid},
+            )[0]
+            assert bytes(row[0]).startswith(b"ext1:") and b"nas-pw-1" not in bytes(row[0])
+            assert row[1] == 4
+            # it is read when used (revealed here), always the latest version
+            assert admin.post(f"/api/v1/credentials/{cid}/reveal").json()["secret"] == "nas-pw-1"
+            bao.kv["shared/nas"].append({"password": "nas-pw-2"})
+            assert admin.post(f"/api/v1/credentials/{cid}/reveal").json()["secret"] == "nas-pw-2"
+            # read-only: its owners rotate it
+            r = admin.put(f"/api/v1/credentials/{cid}/secret", json={"secret": "mine"})
+            assert r.status_code == 409 and r.json()["detail"] == "external_read_only"
+            listed = next(c for c in admin.get("/api/v1/credentials").json() if c["id"] == cid)
+            assert listed["public_info"]["external"] == "secret/shared/nas"
+            # deleting the credential leaves the shared secret alone
+            assert admin.delete(f"/api/v1/credentials/{cid}").status_code in (200, 204)
+            assert bao.kv["shared/nas"][-1] == {"password": "nas-pw-2"}
+            assert bao.count("kv_write") == 0
+
+        # a reference survives a master key move untouched
+        with signed_in("alice", **conf) as admin:
+            r = admin.post("/api/v1/credentials/external", json={**body, "name": name + "-b"})
+            cid2 = r.json()["id"]
+        before = run_sql(
+            "SELECT ciphertext FROM credential WHERE id = CAST(:i AS uuid)", {"i": cid2}
+        )
+        s = _settings(bao, secret_key=SECRET_KEY)
+        box = build_box(s, primary="local")
+        assert box is not None
+        _run(lambda e: secrets_migrate.migrate(e, box, "local"))
+        after = run_sql(
+            "SELECT ciphertext FROM credential WHERE id = CAST(:i AS uuid)", {"i": cid2}
+        )
+        assert before == after

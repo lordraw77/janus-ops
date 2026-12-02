@@ -54,7 +54,7 @@ from janus_ops.proxmox import router as proxmox
 from janus_ops.proxmox.access import ProxmoxAccess
 from janus_ops.terminal import router as terminal
 from janus_ops.terminal import sftp, snippets
-from janus_ops.transit import build_kv
+from janus_ops.transit import build_external, build_kv
 from janus_ops.vault import Vault
 from janus_ops.workflows import actions as workflow_actions
 from janus_ops.workflows import engine as workflow_engine
@@ -111,7 +111,7 @@ def create_app(
         app.state.auth = AuthService(engine, settings, directory)
         app.state.directory_admin = LldapAdmin(settings) if settings.directory_managed else None
         app.state.auth._admin = app.state.directory_admin
-        app.state.vault = Vault(app.state.auth.box, build_kv(settings))
+        app.state.vault = Vault(app.state.auth.box, build_kv(settings), build_external(settings))
         app.state.terminals = terminal.TerminalCounter()
         app.state.sftp = sftp.SftpPool(engine, app.state.vault, settings)
         app.state.agents = AgentHub()

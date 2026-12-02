@@ -6,7 +6,7 @@ export type Credential = {
   kind: string;
   username: string | null;
   description: string | null;
-  public_info: { key_type?: string; fingerprint?: string };
+  public_info: { key_type?: string; fingerprint?: string; external?: string; field?: string };
   used_by: { node_id: string; node_name: string; capability: string }[];
   created_at: string;
   updated_at: string;

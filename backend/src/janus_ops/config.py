@@ -199,6 +199,13 @@ class Settings(BaseSettings):
     bao_transit_key: str = Field(default="janus-kek", pattern=r"^[A-Za-z0-9_-]{1,64}$")
     bao_kv_mount: str = Field(default="secret", pattern=r"^[A-Za-z0-9_/-]{1,64}$")
     bao_kv_prefix: str = Field(default="janus-ops", pattern=r"^[A-Za-z0-9_/-]{1,128}$")
+    bao_external_prefixes: str = Field(
+        default="",
+        description=(
+            "Comma-separated `mount/path-prefix` of the KV secrets Janus-Ops may reference, read"
+            " only, from credentials 'by reference' (e.g. `secret/shared,kv/infra`). Empty: off"
+        ),
+    )
     bao_ca_file: Path | None = Field(default=None, description="CA bundle for the secret manager")
     bao_timeout_s: int = Field(default=5, ge=1, le=60)
     bao_dek_cache_s: int = Field(

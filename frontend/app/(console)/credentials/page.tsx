@@ -174,22 +174,30 @@ function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
   const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [external, setExternal] = useState<{ enabled: boolean; prefixes: string[] } | null>(null);
+  const [byRef, setByRef] = useState(false);
+  const [mount, setMount] = useState("secret");
+  const [path, setPath] = useState("");
+  const [field, setField] = useState("secret");
+  const [passField, setPassField] = useState("");
+  useEffect(() => {
+    void api<{ enabled: boolean; prefixes: string[] }>("/credentials/external/config").then((r) => r.ok && setExternal(r.data));
+  }, []);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const r = await api("/credentials", {
-      method: "POST",
-      body: {
-        kind,
-        name: name.trim(),
-        username: username.trim() || null,
-        description: description.trim() || null,
-        secret,
-        passphrase: (kind === "ssh_key" || kind === "snmp_v3") && passphrase ? passphrase : null,
-      },
-    });
+    const common = { kind, name: name.trim(), username: username.trim() || null, description: description.trim() || null };
+    const r = byRef
+      ? await api("/credentials/external", {
+          method: "POST",
+          body: { ...common, mount: mount.trim(), path: path.trim(), field: field.trim() || "secret", passphrase_field: passField.trim() || null },
+        })
+      : await api("/credentials", {
+          method: "POST",
+          body: { ...common, secret, passphrase: (kind === "ssh_key" || kind === "snmp_v3") && passphrase ? passphrase : null },
+        });
     setBusy(false);
     if (!r.ok) return setError(message(r.code));
     onDone();
@@ -217,14 +225,41 @@ function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
         <Field label="Username" hint={USERNAME_HINT[kind]}>
           <TextInput value={username} onChange={(e) => setUsername(e.target.value)} />
         </Field>
-        <SecretFields kind={kind} secret={secret} passphrase={passphrase} onSecret={setSecret} onPassphrase={setPassphrase} />
+        {external?.enabled && (
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={byRef} onChange={(e) => setByRef(e.target.checked)} />
+            By reference: the secret already lives in the secret manager (read-only, never copied here)
+          </label>
+        )}
+        {byRef ? (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Mount">
+                <TextInput required value={mount} onChange={(e) => setMount(e.target.value)} />
+              </Field>
+              <Field label="Path" hint={`Allowed: ${external?.prefixes.join(", ")}`}>
+                <TextInput required value={path} onChange={(e) => setPath(e.target.value)} placeholder="shared/nas" />
+              </Field>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Field with the secret">
+                <TextInput required value={field} onChange={(e) => setField(e.target.value)} />
+              </Field>
+              <Field label="Field with the passphrase" hint="SSH keys and SNMPv3, optional">
+                <TextInput value={passField} onChange={(e) => setPassField(e.target.value)} />
+              </Field>
+            </div>
+          </div>
+        ) : (
+          <SecretFields kind={kind} secret={secret} passphrase={passphrase} onSecret={setSecret} onPassphrase={setPassphrase} />
+        )}
         <Field label="Description">
           <TextInput value={description} onChange={(e) => setDescription(e.target.value)} />
         </Field>
         {error && <Alert>{error}</Alert>}
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" disabled={busy || !name.trim() || !secret}>
+          <Button type="submit" variant="primary" disabled={busy || !name.trim() || (byRef ? !path.trim() : !secret)}>
             Save
           </Button>
         </div>
@@ -442,7 +477,7 @@ function CredentialsList() {
                           )}
                           {manage && (
                             <>
-                          <Button onClick={() => setDialog({ kind: "secret", cred: c })} title="Replace secret">
+                          <Button disabled={Boolean(c.public_info.external)} onClick={() => setDialog({ kind: "secret", cred: c })} title={c.public_info.external ? "Kept in the secret manager by its owners: rotate it there" : "Replace secret"}>
                             <RefreshCw className="h-3 w-3" aria-hidden /> Secret
                           </Button>
                           <Button onClick={() => setDialog({ kind: "edit", cred: c })} aria-label={`Edit ${c.name}`}>

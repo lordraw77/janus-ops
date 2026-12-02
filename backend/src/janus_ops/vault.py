@@ -72,14 +72,32 @@ class SecretStore(Protocol):
     def delete(self, entity_id: str) -> None: ...
 
 
+class ExternalReader(Protocol):
+    """Read-only access to secrets that other people own (credentials 'by reference')."""
+
+    def read(self, ref: bytes) -> dict[str, Any]: ...
+
+
+EXT_REF = b"ext1:"  # the ciphertext column of a credential that points at a secret kept elsewhere
+EXT_KEK_VERSION = 4  # 4 = external reference: the database holds the pointer, never the content
 KV_REF = b"kv1:"  # what the ciphertext column holds for a secret kept in the KV engine
 KV_KEK_VERSION = 3  # 1 = local key, 2 = Transit, 3 = KV: only a reference in the database
 
 
 class Vault:
-    def __init__(self, box: Box | None, store: SecretStore | None = None) -> None:
+    def __init__(
+        self,
+        box: Box | None,
+        store: SecretStore | None = None,
+        external: ExternalReader | None = None,
+    ) -> None:
         self._box = box
         self._store = store
+        self._external = external
+
+    @property
+    def external(self) -> ExternalReader | None:
+        return self._external
 
     @property
     def available(self) -> bool:
@@ -116,6 +134,10 @@ class Vault:
     def reveal(
         self, credential_id: str, ciphertext: bytes, nonce: bytes, dek_wrapped: bytes
     ) -> dict[str, Any]:
+        if bytes(ciphertext).startswith(EXT_REF):
+            if self._external is None:
+                raise VaultUnavailable
+            return self._external.read(bytes(ciphertext))
         if bytes(ciphertext).startswith(KV_REF):
             if self._store is None:
                 raise VaultUnavailable

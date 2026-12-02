@@ -18,7 +18,16 @@ from janus_ops.admin.common import record
 from janus_ops.auth.deps import require_permission
 from janus_ops.auth.sessions import Session
 from janus_ops.crypto import DecryptionError
-from janus_ops.vault import InvalidSecret, Sealed, Vault, VaultUnavailable, inspect_ssh_key
+from janus_ops.transit import ExternalKv, external_ref
+from janus_ops.vault import (
+    EXT_KEK_VERSION,
+    EXT_REF,
+    InvalidSecret,
+    Sealed,
+    Vault,
+    VaultUnavailable,
+    inspect_ssh_key,
+)
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/credentials", tags=["credentials"])
@@ -141,6 +150,94 @@ def _seal(request: Request, credential_id: str, payload: dict[str, Any]) -> Seal
         return _vault(request).seal(credential_id, payload)
     except VaultUnavailable:
         raise HTTPException(503, "vault_unavailable") from None
+
+
+class ExternalCreate(BaseModel):
+    """A credential 'by reference': the secret stays in the KV engine where its owners keep it."""
+
+    name: str = Field(min_length=1, max_length=128)
+    kind: Kind
+    username: str | None = Field(default=None, max_length=256)
+    description: str | None = Field(default=None, max_length=1000)
+    mount: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_/-]+$")
+    path: str = Field(min_length=1, max_length=192, pattern=r"^[A-Za-z0-9_./-]+$")
+    field: str = Field(default="secret", min_length=1, max_length=128)  # key holding the secret
+    passphrase_field: str | None = Field(
+        default=None, max_length=128
+    )  # ssh key passphrase, snmp_v3
+
+
+@router.get("/external/config")
+async def external_config(request: Request, _: Manager) -> dict[str, Any]:
+    """Whether credentials by reference are on, and which paths may be referenced."""
+    reader = _vault(request).external
+    return {
+        "enabled": isinstance(reader, ExternalKv),
+        "prefixes": reader.prefixes if isinstance(reader, ExternalKv) else [],
+    }
+
+
+@router.post("/external", status_code=201, responses={409: {}, 422: {}, 503: {}})
+async def create_external(
+    body: ExternalCreate, request: Request, session: Manager
+) -> dict[str, str]:
+    """Registers a pointer to a secret that other people own and keep in the shared secret manager.
+    Janus-Ops reads it (latest version) whenever it is used, and never changes it. The path must be
+    under `JANUS_BAO_EXTERNAL_PREFIXES`. The secret is read once now to check it exists and fits."""
+    vault = _vault(request)
+    reader = vault.external
+    if not isinstance(reader, ExternalKv):
+        raise HTTPException(409, "external_not_configured")
+    _check_username(body.kind, body.username)
+    ref = external_ref(body.mount, body.path, body.field, body.passphrase_field)
+    try:
+        reader.check(body.mount, body.path)
+        payload = await asyncio.to_thread(reader.read, ref)
+    except VaultUnavailable:
+        raise HTTPException(503, "vault_unavailable") from None
+    except DecryptionError as exc:
+        raise HTTPException(422, f"invalid_reference:{exc}") from None
+    public: dict[str, Any] = {"external": f"{body.mount}/{body.path}", "field": body.field}
+    if body.kind == "ssh_key":
+        try:
+            public.update(inspect_ssh_key(payload["secret"], payload.get("passphrase")))
+        except InvalidSecret as exc:
+            raise HTTPException(422, f"invalid_secret:{exc}") from None
+    credential_id = str(uuid.uuid4())
+    try:
+        async with request.app.state.engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO credential (id, name, kind, username, description, ciphertext,"
+                    " nonce, dek_wrapped, kek_version, public_info, created_by)"
+                    " VALUES (CAST(:id AS uuid), :name, :kind, :username, :description, :ct,"
+                    " :nonce, :dek, :kv, CAST(:public AS jsonb), CAST(:by AS uuid))"
+                ),
+                {
+                    "id": credential_id,
+                    "name": body.name,
+                    "kind": body.kind,
+                    "username": body.username,
+                    "description": body.description,
+                    "ct": ref,
+                    "nonce": b"",
+                    "dek": b"",
+                    "kv": EXT_KEK_VERSION,
+                    "public": json.dumps(public),
+                    "by": session.user_id,
+                },
+            )
+    except IntegrityError:
+        raise HTTPException(409, "name_exists") from None
+    await record(
+        request,
+        session,
+        "credentials.created",
+        "credential",
+        credential_id,
+        {"name": body.name, "kind": body.kind, "by_reference": True, **public},
+    )
+    return {"id": credential_id}
 
 
 @router.get("", response_model=list[CredentialOut])
@@ -288,6 +385,12 @@ async def reveal_secret(
 async def replace_secret(
     credential_id: uuid.UUID, body: SecretIn, request: Request, session: Manager
 ) -> Response:
+    async with request.app.state.engine.connect() as conn:
+        current = await conn.scalar(
+            text("SELECT ciphertext FROM credential WHERE id = :id"), {"id": credential_id}
+        )
+    if current is not None and bytes(current).startswith(EXT_REF):
+        raise HTTPException(409, "external_read_only")  # its owners rotate it, not us
     payload, public = _prepare(await _kind(request, credential_id), body)
     sealed = _seal(request, str(credential_id), payload)
     async with request.app.state.engine.begin() as conn:

@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from janus_ops import audit
 from janus_ops.crypto import Box
 from janus_ops.transit import KvStore
-from janus_ops.vault import KV_REF, SecretStore, Vault
+from janus_ops.vault import EXT_REF, KV_REF, SecretStore, Vault
 
 log = logging.getLogger(__name__)
 
@@ -95,6 +95,8 @@ def totp_aad(user_id: str) -> bytes:
 
 def backend_of(content: bytes, dek: bytes) -> str:
     """Which backend wrote a stored secret."""
+    if content.startswith(EXT_REF):
+        return "external"  # a pointer at a secret that other people own: never moved
     if content.startswith(KV_REF):
         return "openbao-kv"
     if dek[:1] == bytes([ENVELOPE_PREFIX["local"]]):
@@ -161,6 +163,8 @@ async def migrate(
                 ct, nonce, dek = bytes(row.ct), bytes(row.nonce or b""), bytes(row.dek or b"")
                 vault_id = prefix + row.id
                 current = backend_of(ct, dek)
+                if current == "external":
+                    continue  # read-only reference: there is nothing of ours to move
                 if current == target:
                     report.already[table] = report.already.get(table, 0) + 1
                     continue
