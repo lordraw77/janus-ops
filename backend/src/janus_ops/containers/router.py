@@ -391,22 +391,8 @@ async def _update_one(opener: Any, ref: str) -> str:
 
 
 async def _check_one(opener: Any, ref: str) -> str:
-    """Compare the registry digest of the container's image with the local one (no pull).
-
-    Returns "up_to_date" or "update_available"; raises DockerError otherwise.
-    """
-    old = await docker.call(opener, "GET", path("containers", ref, "json"))
-    image = (old.get("Config") or {}).get("Image") or ""
-    if not image or image.startswith("sha256:"):
-        raise DockerError("no_registry_image", 0, image)
-    quoted = quote(image, safe="/:@")
-    remote = await docker.call(opener, "GET", f"/distribution/{quoted}/json")
-    digest = ((remote or {}).get("Descriptor") or {}).get("digest")
-    local = await docker.call(opener, "GET", f"/images/{quote(old['Image'], safe=':')}/json")
-    if not digest:
-        raise DockerError("registry_unavailable")
-    known = [d.split("@")[-1] for d in (local.get("RepoDigests") or [])]
-    return "up_to_date" if digest in known else "update_available"
+    """Whether a newer image exists for the container (see docker.check_image)."""
+    return await docker.check_image(opener, ref)
 
 
 @router.get("/{node_id}/c/{container}/check")

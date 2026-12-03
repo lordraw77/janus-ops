@@ -72,8 +72,8 @@ class CheckIn(BaseModel):
             raise ValueError("thresholds need a comparison (gt or lt)")
         if not has_limits:
             self.comparison = None
-        if self.kind == "metric" and not has_limits:
-            raise ValueError("metric checks need a warn or crit threshold")
+        if self.kind in ("metric", "forecast") and not has_limits:
+            raise ValueError(f"{self.kind} checks need a warn or crit threshold")
         return self
 
 

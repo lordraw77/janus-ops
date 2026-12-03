@@ -1,7 +1,7 @@
 /** Alerting API types (backend: janus_ops.monitoring). */
 
 export type CheckState = "ok" | "warn" | "crit" | "unknown";
-export type CheckKind = "host" | "metric" | "systemd" | "service" | "port" | "tcp" | "http" | "backup" | "snmp" | "fritzbox" | "probe" | "process" | "logs";
+export type CheckKind = "host" | "metric" | "systemd" | "service" | "port" | "tcp" | "http" | "backup" | "snmp" | "fritzbox" | "probe" | "process" | "logs" | "forecast";
 
 /** One entry of the probe catalog (GET /probes). */
 export type ProbeInfo = {
@@ -132,7 +132,8 @@ export const KIND_LABEL: Record<CheckKind, string> = {
   process: "Process running (via agent)",
   logs: "Log has no errors (via agent)",
   fritzbox: "FRITZ!Box (TR-064, from server)",
-  probe: "Service probe (PostgreSQL, Apache, Proxmox)",
+  probe: "Service probe (PostgreSQL, Apache, Proxmox, Docker)",
+  forecast: "Capacity forecast (days until full)",
 };
 
 export const CHANNEL_LABEL: Record<ChannelKind, string> = {
@@ -159,6 +160,16 @@ export function describeCheck(c: CheckDef): string {
         .join(",");
       const win = p.window_s ? ` avg ${p.window_s}s` : "";
       return `${p.metric}${labels ? `{${labels}}` : ""}${win}${limits}`;
+    }
+    case "forecast": {
+      const labels = Object.entries((p.labels as Record<string, string>) ?? {})
+        .map(([k, v]) => `${k}=${v}`)
+        .join(",");
+      return `${p.metric}${labels ? `{${labels}}` : ""} reaches ${p.limit ?? 100} (line over ${p.window_h ?? 72} h)${
+        c.comparison && (c.warn_threshold !== null || c.crit_threshold !== null)
+          ? ` · warn < ${c.warn_threshold ?? "–"}, crit < ${c.crit_threshold ?? "–"} days`
+          : ""
+      }`;
     }
     case "systemd":
       return p.unit ? `unit ${p.unit}` : "any failed unit";

@@ -3,6 +3,22 @@
 ## Unreleased (migrations 0049, 0050)
 
 **Added**
+- **Alerts start workflows, with the target of the alert.** The alert trigger can be narrowed by check, **node**,
+  **probe** (a name or a prefix such as `docker.`) and severity. A Container, the new **Docker stack** or a Proxmox guest
+  step can take its target from the alert (`from_alert`): the VM of a `proxmox.vm_*` check, the stack or container of a
+  `docker.*` check, on the check's host; the Proxmox node and the kind are looked up when it runs. Messages can quote
+  `{{trigger.node}}`, `{{trigger.check}}`, `{{trigger.state}}`, `{{trigger.output}}`, `{{trigger.target}}`. A step that
+  acts on the node of the alert, with no node in the trigger, can only be saved by a user whose scope is every node; such
+  steps still wait for approval unless marked unattended. Recipes: `start-vm-on-alert`, `restart-stack-on-alert`.
+- **Capacity forecast** (new check kind `forecast`): days until a telemetry series reaches a limit, from a straight line
+  fitted to the last 2–720 hours. Configurable series, labels, window and limit; alert *below* N days.
+- **More probes.** VM: `proxmox.vm_cpu_pct`, `vm_mem_pct`, `vm_uptime_s` (an unexpected reboot). Docker, one container:
+  `docker_container.running`, `healthy`, `restarts`, `mem_pct`. Docker, a stack: `docker_image.stack_outdated` (a newer
+  image in the registry, asked at most once an hour). Templates **Proxmox VM (one guest)** and **Docker stack**.
+- **Monitoring of a Docker stack and of a VM's state**, as new probes for the `probe` check kind (no schema change).
+  `docker.stack_not_running`, `docker.stack_unhealthy` and `docker.stack_running` read a Compose project of a node with the
+  `docker` capability (argument `stack`); `proxmox.vm_running` is 1 when the VM or container `vmid` is running and 0 when
+  not (a `lt 1` critical threshold turns a stopped VM into an alert; a vmid that disappears is critical). The New check form asks for the **VM id** or the **Stack**.
 - **RDP in the browser** (Windows, and Linux hosts that run xrdp): a new **Remote desktop** page. A node gets an `rdp`
   capability (port, security mode, certificate check, domain) with an "RDP user + password" credential; the session goes
   through **guacd**, a sidecar of the new `rdp` compose profile (own network, nothing published). The address and the

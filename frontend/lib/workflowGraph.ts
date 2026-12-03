@@ -169,8 +169,11 @@ export function describeStep(step: Step): string {
       return String(p.command ?? "") || "no command yet";
     case "notify":
       return String(p.message ?? "") || "no message yet";
-    case "service":
     case "container":
+    case "stack":
+      if (p.from_alert) return `${op} the ${step.action === "stack" ? "stack" : "container"} of the alert`;
+      return (step.action === "stack" ? p.project : p.name) ? `${op} ${step.action === "stack" ? p.project : p.name}` : "no name yet";
+    case "service":
       return p.name ? `${op} ${p.name}` : "no name yet";
     case "process":
       return p.name ? `${op === "kill" ? `kill (${p.signal})` : "check"} ${p.name}` : "no name yet";
@@ -183,6 +186,7 @@ export function describeStep(step: Step): string {
     case "check":
       return p.check_id ? `check is ${String(p.state ?? "ok").toUpperCase()}${Number(p.wait_s) ? ` (wait ${p.wait_s} s)` : ""}` : "no check yet";
     case "proxmox":
+      if (p.from_alert) return `${op || "status"} the guest of the alert`;
       return `${op || "status"} ${p.kind} ${p.vmid}${p.pve_node ? ` on ${p.pve_node}` : ""}`;
     default:
       return String(p.reason ?? "") || "waits for a person";

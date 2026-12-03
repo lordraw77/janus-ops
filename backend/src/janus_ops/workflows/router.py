@@ -33,7 +33,7 @@ from janus_ops.auth.sessions import Session
 from janus_ops.scope import require_node
 from janus_ops.vault import VaultUnavailable
 from janus_ops.workflows import engine as wf
-from janus_ops.workflows.model import DefinitionIn, target_nodes
+from janus_ops.workflows.model import DefinitionIn, acts_on_any_alert_node, target_nodes
 
 router = APIRouter(prefix="/workflows", tags=["workflows"])
 
@@ -68,6 +68,11 @@ class DecisionIn(BaseModel):
 async def _scope_check(request: Request, session: Session, definition: dict[str, Any]) -> None:
     for node_id in target_nodes(definition):
         await require_node(request, session, node_id)
+    if acts_on_any_alert_node(definition) and not session.scope.unrestricted:
+        # the steps act on whichever node raises the alert: only for a user who may act on all
+        raise HTTPException(
+            403, "a step that acts on the node of the alert needs the trigger to name a node"
+        )
 
 
 def _out(row: Any) -> dict[str, Any]:

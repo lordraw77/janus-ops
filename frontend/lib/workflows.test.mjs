@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { ACTION_GROUPS, ACTION_LABEL, EMPTY_DEFINITION, changesThings, defaultParams, freeId, normalize, parseDefinition, problems, waitsForPerson } from "./workflows.ts";
+import { ACTION_GROUPS, ACTION_LABEL, EMPTY_DEFINITION, changesThings, defaultParams, freeId, normalize, parseDefinition, problems, stepIssues, waitsForPerson } from "./workflows.ts";
 
 const NODE = "00000000-0000-0000-0000-00000000000a";
 const CHANNEL = "00000000-0000-0000-0000-00000000000c";
@@ -192,4 +192,18 @@ test("retries and unattended are written only when they mean something", () => {
   assert.deepEqual([out[1].retries, out[1].unattended], [undefined, undefined]); // a read does not need the flag
   assert.deepEqual([out[2].retries, out[2].unattended], [undefined, undefined]);
   assert.deepEqual([out[3].retries, out[3].retry_delay_s], [5, 300]); // clamped to what the API accepts
+});
+
+test("a step can act on the target of the alert, and only in a workflow started by an alert", () => {
+  const step = (action, extra = {}) => ({ id: "s1", action, params: { ...defaultParams(action), from_alert: true, op: "restart", ...extra } });
+  const def = (type, s) => ({ trigger: { type }, steps: [s] });
+  for (const action of ["proxmox", "stack", "container"]) {
+    assert.deepEqual(stepIssues(step(action), []), [], action);
+    assert.equal(normalize(def("alert", step(action))).steps[0].params.from_alert, true);
+    assert.ok(problems(def("manual", step(action))).some((x) => x.includes("raises a problem")), action);
+  }
+  assert.deepEqual(Object.keys(normalize(def("alert", step("stack"))).steps[0].params).sort(), ["expect", "from_alert", "op"]);
+  const t = normalize({ trigger: { type: "alert", node_id: "n1", probe: " proxmox. ", state: "crit" }, steps: [step("proxmox")] }).trigger;
+  assert.deepEqual(t, { type: "alert", node_id: "n1", probe: "proxmox.", state: "crit" });
+  assert.deepEqual(normalize({ trigger: { type: "manual", probe: "x." }, steps: [step("wait")] }).trigger, { type: "manual" });
 });

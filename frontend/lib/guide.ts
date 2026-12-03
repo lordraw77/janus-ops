@@ -165,7 +165,10 @@ export const GUIDE: GuideSection[] = [
           "**Metric**: a telemetry series (CPU, memory, a file system…) compared with warn and crit thresholds, optionally averaged over a window.",
           "**Systemd**, **Port**, **Process** and **Logs**: failed units, a listening port, a process that must run, error words in a unit's journal or a log file — read through the agent.",
           "**TCP** and **HTTP(S)**: run by the server, no agent needed; the latency can have thresholds, and HTTP can expect a status and a text.",
-          "**SNMP**: one numeric OID read from a NAS, a switch or a UPS. **Probe**: a measurement of PostgreSQL, Apache or Proxmox. **Backup**: guests without a recent Proxmox backup.",
+          "**SNMP**: one numeric OID read from a NAS, a switch or a UPS. **Probe**: a measurement of PostgreSQL, Apache, Proxmox or Docker — see below. **Forecast**: the days left before a series (a file system, say) reaches a limit. **Backup**: guests without a recent Proxmox backup.",
+          "**Watching a VM**: kind **Service probe** on a host with the Proxmox capability. `proxmox.vm_running` (alert *below* `1`) tells whether the VM or container with that **VM id** is running; `proxmox.vm_cpu_pct`, `proxmox.vm_mem_pct` and `proxmox.vm_uptime_s` (alert *below* a few minutes catches an unexpected reboot) read its resources. A vmid that disappears is critical.",
+          "**Watching Docker**: kind **Service probe** on a host with the Docker capability. By **stack** (the Compose project): `docker.stack_not_running` and `docker.stack_unhealthy` (alert *above* `0`), `docker.stack_running`, and `docker_image.stack_outdated` (a newer image in the registry, asked at most once an hour). By **container**: `docker_container.running`, `.healthy`, `.restarts` (a restart loop) and `.mem_pct`. A stack or container that does not exist is critical.",
+          "**Capacity forecast**: choose the series (`fs.used_pct`, labels such as `mount=/`), how many hours of history the straight line is fitted to (2–720; short follows a sudden growth, long smooths it) and the value that counts as full (100 for a percentage). The check reads *days left*: set the alert *below*, for instance warn 14 and crit 3. It needs the agent and some history (samples are kept 30 days).",
         ],
       },
       shot("node-new-check", "The New check form", "A new check. **Describe what to watch** lets the AI draft it from a sentence: you read and edit it before saving."),
@@ -258,6 +261,10 @@ export const GUIDE: GuideSection[] = [
         t: "tip",
         text: "Every action and every shell on a container is written to the audit log. Spinners show while a host answers; a host that does not respond does not block the others in **All hosts**.",
       },
+      {
+        t: "tip",
+        text: "To be alerted when a stack stops, apply the template **Docker stack (Compose project)** (set its **STACK**) or add a *Service probe* check on the host: `docker.stack_not_running`, `docker.stack_unhealthy`, `docker_image.stack_outdated`. A workflow can then restart the stack by itself: see Workflows.",
+      },
     ],
   },
   {
@@ -279,6 +286,7 @@ export const GUIDE: GuideSection[] = [
           "**Deploy VM**: creates a VM from a cloud image with cloud-init (needs `proxmox.manage`). Pick the node (the least loaded one is suggested), name, ID, memory (`1GB`, `16GB`…), disk size, datastore (Ceph included), image and network. Images are read from the storages of the node, in the directory `JANUS_PVE_IMAGES_PATH` if set.",
           "**Cloud-init**: profiles of settings for new VMs — sudo without password, SSH with password, guest agent, keyboard, DNS, proxy, CA certificates and custom commands — each with its own switch. **Upload YAML** builds a profile from a cloud-config file you already use (users and passwords are dropped). In **Deploy VM** pick a profile and switch each block on or off for that VM. The Proxmox node needs the SSH capability: the file is written to the Snippets folder of a storage.",
           "**Backups**: audits the vzdump archives — no backup, a failed one, too old for the job's schedule, or not covered by any job.",
+          "**Monitoring a guest**: the template **Proxmox VM (one guest)** (set its **VMID**, apply it once per guest) alerts when the VM stops, uses too much CPU or memory, or restarted just now. Or add a *Service probe* check by hand — see Checks.",
         ],
       },
       {
@@ -432,7 +440,7 @@ export const GUIDE: GuideSection[] = [
       shot("workflows", "A workflow", "A workflow with its description, a **Run now** button and the list of its runs."),
       {
         t: "p",
-        text: "A workflow starts from a **trigger** — by hand, on an interval, when an **alert** fires (any check or a chosen one) or by a **webhook** — and runs up to 20 steps, top to bottom. A step can run only if an earlier one succeeded, failed or printed some text, and can carry on after a failure.",
+        text: "A workflow starts from a **trigger** — by hand, on an interval, when an **alert** fires or by a **webhook** — and runs up to 20 steps, top to bottom. An **alert** trigger can be narrowed by **check**, **node**, **probe** (a name such as `proxmox.vm_running`, or a prefix ending in a dot such as `docker.`) and **severity** (any problem, or critical only): every filter that is set must match. A step can run only if an earlier one succeeded, failed or printed some text, and can carry on after a failure.",
       },
       { t: "h", text: "The steps you can add" },
       {
@@ -444,6 +452,7 @@ export const GUIDE: GuideSection[] = [
         items: [
           "**Service** — start, stop, restart, reload or check a systemd unit (a Windows service on a Windows agent). “Check it” succeeds when the service is running, or stopped if you choose.",
           "**Container** — start, stop, restart or check a Docker container, on a host with the Docker capability reached through its agent.",
+          "**Docker stack** — start, stop, restart or check every container of a Compose project, on a host reached through its agent.",
           "**Process** — check that a process is running (or gone), or **kill** it by exact name with TERM, HUP, INT or KILL. To “restart” something use Service or Container: a bare process has no way back.",
           "**Proxmox guest** — start, shut down, stop, reboot, take a snapshot of, or check a VM or LXC container. The step waits for the Proxmox task to finish (up to the seconds you set) and fails if the task fails.",
           "**Command** — any command through the agent (no pipes or redirects). Mark it “only reads” if it changes nothing.",
@@ -461,6 +470,8 @@ export const GUIDE: GuideSection[] = [
         items: [
           "**A step that changes something waits for a person** before it runs (a restart, a stop, a kill, a reboot, a snapshot, a command that is not marked read-only). The run shows “waiting for approval” and anyone with `workflow.approve` decides.",
           "**Run without waiting for approval** is the author's explicit choice on one step, for automatic fixes such as a restart started by an alert. The audit log records every such run (`workflow.step.unattended`) and what each changing step did (`workflow.step.executed`).",
+          "**Act on the target of the alert**: a Container, Docker stack or Proxmox guest step started by an alert can take its target from the check that raised it — the VM of a `proxmox.vm_*` check, the stack of a `docker.stack_*` check, the container of a `docker_container.*` check, on the host of that check — so one workflow serves every VM or stack. It still waits for a person unless you choose to run it without waiting. If the trigger names no node, only a user who may act on every node can save it.",
+          "**Quote the alert** in a notification: `{{trigger.node}}`, `{{trigger.check}}`, `{{trigger.state}}`, `{{trigger.output}}` and `{{trigger.target}}` (the vmid, stack or container) next to `{{step.output}}`.",
           "**Try again** repeats a failed step up to 5 times, 1 to 300 seconds apart: useful for a check right after a restart. A wrong setup (a command that is not allowed, a missing channel) is not retried.",
           "**If this step fails, carry on** lets a later step react to the failure with its condition, for example “restart only if the status step failed”.",
         ],
@@ -485,7 +496,7 @@ export const GUIDE: GuideSection[] = [
       },
       {
         t: "tip",
-        text: "Ready-made recipes (restart on alert, container watchdog, snapshot then upgrade, stop a runaway process) are in the `examples/workflows/` folder of the repository: paste one into the **JSON** tab and choose your own node and channel.",
+        text: "Ready-made recipes (restart on alert, start a VM or restart a stack on alert, container watchdog, snapshot then upgrade, stop a runaway process) are in the `examples/workflows/` folder of the repository: paste one into the **JSON** tab and choose your own node and channel.",
       },
     ],
   },

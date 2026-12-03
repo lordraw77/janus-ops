@@ -1,0 +1,25 @@
+{
+  "trigger": {
+    "type": "alert",
+    "probe": "docker.stack_not_running",
+    "state": "crit"
+  },
+  "steps": [
+    {
+      "id": "restart",
+      "action": "stack",
+      "params": {
+        "from_alert": true,
+        "op": "restart"
+      }
+    },
+    {
+      "id": "tell",
+      "action": "notify",
+      "params": {
+        "channel_id": "00000000-0000-0000-0000-00000000000c",
+        "message": "{{trigger.check}}: {{trigger.output}}. Restart: {{restart.status}}"
+      }
+    }
+  ]
+}

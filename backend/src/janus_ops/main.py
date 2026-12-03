@@ -134,7 +134,7 @@ def create_app(
                 engine, app.state.agents, app.state.workflow_jobs, app.state.vault
             )
         app.state.check_engine = check_engine.Engine(
-            engine, app.state.agents, app.state.proxmox, app.state.vault
+            engine, app.state.agents, app.state.proxmox, app.state.vault, app.state.docker
         )
         app.state.dispatcher = notify.Dispatcher(engine, app.state.vault)
         tasks = [

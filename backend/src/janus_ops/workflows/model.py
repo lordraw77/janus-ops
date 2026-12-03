@@ -38,6 +38,7 @@ Action = Literal[
     "wait",
     "check",
     "proxmox",
+    "stack",
 ]
 Expect = Literal["running", "stopped"]
 
@@ -47,7 +48,10 @@ CONTAINER = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
 PVE_NODE = r"^[A-Za-z0-9][A-Za-z0-9-]{0,62}$"
 SNAPSHOT = r"^[A-Za-z][A-Za-z0-9_-]{1,39}$"
 URL_PATH = r"^/[A-Za-z0-9._~!$&'()*+,;=:@%/?#-]{0,199}$"
-TEMPLATE = re.compile(r"\{\{\s*([a-z][a-z0-9_-]{0,31})\.(output|status)\s*\}\}")
+TEMPLATE = re.compile(r"\{\{\s*(?!trigger\.)([a-z][a-z0-9_-]{0,31})\.(output|status)\s*\}\}")
+# what the alert that started the run says: {{trigger.node}}, {{trigger.check}}, {{trigger.state}},
+# {{trigger.output}}, {{trigger.target}} (the vmid, stack or container the check watches)
+TRIGGER_TEMPLATE = re.compile(r"\{\{\s*trigger\.(node|check|state|output|target)\s*\}\}")
 
 
 class ExecParams(BaseModel):
@@ -101,14 +105,47 @@ class ProcessParams(BaseModel):
 
 
 class ContainerParams(BaseModel):
-    """A Docker container on a host with the Docker capability, reached through its agent."""
+    """A Docker container on a host with the Docker capability, reached through its agent.
+
+    With `from_alert` (alert-triggered workflows) the host and the container are the ones of the
+    alert's check (a `docker_container.*` probe), not written here."""
 
     model_config = ConfigDict(extra="forbid")
 
-    node_id: uuid.UUID
-    name: str = Field(pattern=CONTAINER)
+    node_id: uuid.UUID | None = None
+    name: str | None = Field(default=None, pattern=CONTAINER)
     op: Literal["status", "start", "stop", "restart"] = "status"
     expect: Expect = "running"  # for status
+    from_alert: bool = False
+
+    @model_validator(mode="after")
+    def _target(self) -> "ContainerParams":
+        if self.from_alert and (self.node_id or self.name):
+            raise ValueError("from_alert takes the host and the container from the alert")
+        if not self.from_alert and not (self.node_id and self.name):
+            raise ValueError("a container step needs a host and a container")
+        return self
+
+
+class StackParams(BaseModel):
+    """A Docker Compose stack (every container of the project) on a host reached through its
+    agent. With `from_alert` the host and the project are the ones of the alert's check."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    node_id: uuid.UUID | None = None
+    project: str | None = Field(default=None, pattern=CONTAINER)
+    op: Literal["status", "start", "stop", "restart"] = "status"
+    expect: Expect = "running"  # for status
+    from_alert: bool = False
+
+    @model_validator(mode="after")
+    def _target(self) -> "StackParams":
+        if self.from_alert and (self.node_id or self.project):
+            raise ValueError("from_alert takes the host and the stack from the alert")
+        if not self.from_alert and not (self.node_id and self.project):
+            raise ValueError("a stack step needs a host and a project")
+        return self
 
 
 class HttpParams(BaseModel):
@@ -153,18 +190,23 @@ class CheckParams(BaseModel):
 
 
 class ProxmoxParams(BaseModel):
-    """A Proxmox VE guest: `cluster` is any Proxmox host of the cluster (as in the Proxmox page)."""
+    """A Proxmox VE guest: `cluster` is any Proxmox host of the cluster (as in the Proxmox page).
+
+    With `from_alert` (alert-triggered workflows) the guest is the one the alert's check watches
+    (a `proxmox.vm_*` probe): the cluster is the check's host, the vmid its argument, and the
+    Proxmox node and the kind are looked up when the step runs."""
 
     model_config = ConfigDict(extra="forbid")
 
-    cluster: uuid.UUID
-    pve_node: str = Field(pattern=PVE_NODE)
+    cluster: uuid.UUID | None = None
+    pve_node: str | None = Field(default=None, pattern=PVE_NODE)
     kind: Literal["qemu", "lxc"] = "qemu"
-    vmid: int = Field(ge=100, le=999999999)
+    vmid: int | None = Field(default=None, ge=100, le=999999999)
     op: Literal["status", "start", "shutdown", "stop", "reboot", "snapshot"] = "status"
     expect: Expect = "running"  # for status
     snapshot: str | None = Field(default=None, pattern=SNAPSHOT)  # for snapshot
     wait_s: int = Field(default=120, ge=0, le=600)  # wait for the task to finish; 0: do not wait
+    from_alert: bool = False
 
     @model_validator(mode="after")
     def _snapshot(self) -> "ProxmoxParams":
@@ -172,6 +214,10 @@ class ProxmoxParams(BaseModel):
             raise ValueError("a snapshot step needs a name")
         if self.op != "snapshot" and self.snapshot is not None:
             raise ValueError("snapshot is only for the snapshot operation")
+        if self.from_alert and (self.cluster or self.pve_node or self.vmid):
+            raise ValueError("from_alert takes the guest from the alert")
+        if not self.from_alert and not (self.cluster and self.pve_node and self.vmid):
+            raise ValueError("a proxmox step needs a cluster, a Proxmox node and a vmid")
         return self
 
 
@@ -187,6 +233,7 @@ PARAMS: dict[str, type[BaseModel]] = {
     "wait": WaitParams,
     "check": CheckParams,
     "proxmox": ProxmoxParams,
+    "stack": StackParams,
 }
 
 
@@ -223,7 +270,7 @@ class StepIn(BaseModel):
     @field_validator("id")
     @classmethod
     def _id(cls, value: str) -> str:
-        if not STEP_ID.fullmatch(value):
+        if not STEP_ID.fullmatch(value) or value == "trigger":
             raise ValueError("invalid step id")
         return value
 
@@ -240,7 +287,11 @@ class StepIn(BaseModel):
 class TriggerIn(BaseModel):
     type: Literal["manual", "interval", "alert", "webhook"]
     interval_s: int | None = Field(default=None, ge=60, le=86400)
-    check_id: uuid.UUID | None = None  # alert: only this check; empty = any check
+    # alert triggers: a problem starts the run when it matches every filter that is set
+    check_id: uuid.UUID | None = None  # only this check; empty = any check
+    node_id: uuid.UUID | None = None  # only the checks of this node
+    probe: str | None = Field(default=None, max_length=64)  # a probe name, or a prefix ending in .
+    state: Literal["any", "crit"] = "any"  # any problem (warn, crit, unknown) or only critical
 
     @model_validator(mode="after")
     def _consistent(self) -> "TriggerIn":
@@ -248,8 +299,15 @@ class TriggerIn(BaseModel):
             raise ValueError("an interval trigger needs interval_s")
         if self.type != "interval" and self.interval_s is not None:
             raise ValueError("interval_s is only for interval triggers")
-        if self.type != "alert" and self.check_id is not None:
-            raise ValueError("check_id is only for alert triggers")
+        if self.type != "alert" and (
+            self.check_id is not None
+            or self.node_id is not None
+            or self.probe is not None
+            or self.state != "any"
+        ):
+            raise ValueError("check_id, node_id, probe and state are only for alert triggers")
+        if self.probe is not None and not re.fullmatch(r"[a-z_]+\.([a-z0-9_]+)?", self.probe):
+            raise ValueError("probe is a probe name (proxmox.vm_running) or a prefix (proxmox.)")
         return self
 
 
@@ -263,6 +321,8 @@ class DefinitionIn(BaseModel):
         if len(set(ids)) != len(ids):
             raise ValueError("step ids must be unique")
         for position, step in enumerate(self.steps):
+            if step.params.get("from_alert") and self.trigger.type != "alert":
+                raise ValueError("from_alert is only for workflows started by an alert")
             if step.when is not None and step.when.step not in ids[:position]:
                 raise ValueError("a condition must refer to an earlier step")
             if step.action == "notify":
@@ -293,6 +353,7 @@ MUTATING_OPS = {
     "service": {"start", "stop", "restart", "reload"},
     "process": {"kill"},
     "container": {"start", "stop", "restart"},
+    "stack": {"start", "stop", "restart"},
     "proxmox": {"start", "shutdown", "stop", "reboot", "snapshot"},
 }
 
@@ -319,6 +380,13 @@ def describe(step: dict[str, Any]) -> str:
     where = p.get("node_id") or p.get("cluster")
     if a == "exec":
         return f"exec on {where}: {p['command']}"[:500]
+    if p.get("from_alert"):
+        what = {"proxmox": "the guest", "container": "the container", "stack": "the stack"}.get(
+            a, "the target"
+        )
+        return f"{a} {p['op']} {what} of the alert"
+    if a == "stack":
+        return f"stack {p['op']} {p['project']} on {where}"
     if a == "proxmox":
         what = f"{p['op']} {p['kind']} {p['vmid']} on {p['pve_node']}"
         return f"proxmox {what} (cluster {where})"
@@ -330,6 +398,8 @@ def describe(step: dict[str, Any]) -> str:
 def target_nodes(definition: dict[str, Any]) -> set[str]:
     """The nodes a definition acts on (checked against the caller's scope)."""
     out: set[str] = set()
+    if (definition.get("trigger") or {}).get("node_id"):
+        out.add(str(definition["trigger"]["node_id"]))
     for s in definition["steps"]:
         node = s["params"].get("node_id") or s["params"].get("cluster")
         if node:
@@ -337,11 +407,27 @@ def target_nodes(definition: dict[str, Any]) -> set[str]:
     return out
 
 
+def acts_on_any_alert_node(definition: dict[str, Any]) -> bool:
+    """A step takes its target from the alert and the trigger does not name a node: it may act on
+    any node, so only a user who may act on every node can save it."""
+    trigger = definition.get("trigger") or {}
+    return not trigger.get("node_id") and any(
+        s["params"].get("from_alert") for s in definition["steps"]
+    )
+
+
 exec_nodes = target_nodes  # the name used before the management actions existed
 
 
-def render(message: str, results: dict[str, tuple[str, str]], limit: int = 300) -> str:
-    """Fills `{{step.output}}` and `{{step.status}}` of a message from the finished steps."""
+def render(
+    message: str,
+    results: dict[str, tuple[str, str]],
+    limit: int = 300,
+    alert: dict[str, Any] | None = None,
+) -> str:
+    """Fills `{{step.output}}` and `{{step.status}}` of a message from the finished steps, and
+    `{{trigger.node}}`, `{{trigger.check}}`, `{{trigger.state}}`, `{{trigger.output}}` and
+    `{{trigger.target}}` from the alert that started the run (empty for other triggers)."""
 
     def fill(m: re.Match[str]) -> str:
         found = results.get(m.group(1))
@@ -350,7 +436,58 @@ def render(message: str, results: dict[str, tuple[str, str]], limit: int = 300) 
         status, output = found
         return output.strip()[:limit] if m.group(2) == "output" else OUTCOME_OF.get(status, status)
 
-    return TEMPLATE.sub(fill, message)
+    def fill_trigger(m: re.Match[str]) -> str:
+        if not alert:
+            return ""
+        key = {"node": "node_name", "check": "check_name"}.get(m.group(1), m.group(1))
+        return str(alert.get(key) or "")[:limit]
+
+    return TRIGGER_TEMPLATE.sub(fill_trigger, TEMPLATE.sub(fill, message))
+
+
+def bind_alert(step: dict[str, Any], alert: dict[str, Any] | None) -> dict[str, Any]:
+    """The step with the target of the alert filled in (a `from_alert` step); other steps are
+    returned as they are. Raises ValueError (with a code) when the alert cannot give the target."""
+    params = step["params"]
+    if not params.get("from_alert"):
+        return step
+    if not alert:
+        raise ValueError("no_alert")
+    args = alert.get("args") or {}
+    node = alert["node_id"]
+    action = step["action"]
+    if action == "proxmox":
+        vmid = str(args.get("vmid", ""))
+        if not vmid.isdigit():
+            raise ValueError("alert_has_no_vmid")
+        bound = {"cluster": node, "vmid": int(vmid)}
+    elif action == "container":
+        if not args.get("container"):
+            raise ValueError("alert_has_no_container")
+        bound = {"node_id": node, "name": args["container"]}
+    elif action == "stack":
+        if not args.get("stack"):
+            raise ValueError("alert_has_no_stack")
+        bound = {"node_id": node, "project": args["stack"]}
+    else:
+        raise ValueError("from_alert_not_supported")
+    return {**step, "params": {**params, **bound}}
+
+
+def alert_matches(trigger: dict[str, Any], alert: dict[str, Any]) -> bool:
+    """Whether a problem starts a workflow with this alert trigger (every set filter must match)."""
+    if trigger.get("check_id") and trigger["check_id"] != alert["check_id"]:
+        return False
+    if trigger.get("node_id") and trigger["node_id"] != alert["node_id"]:
+        return False
+    if trigger.get("state", "any") == "crit" and alert["state"] != "crit":
+        return False
+    probe = trigger.get("probe")
+    if probe:
+        name = alert.get("probe") or ""
+        if not (name.startswith(probe) if probe.endswith(".") else name == probe):
+            return False
+    return True
 
 
 OUTCOME_OF = {"done": "ok", "failed": "failed", "skipped": "skipped"}

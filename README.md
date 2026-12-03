@@ -248,7 +248,8 @@ on Windows** gives a PowerShell one-liner that pins the server's CA. Signed upda
 
 Each node page lists its **checks**: agent connectivity (created when the agent enrolls), metric
 thresholds (CPU, memory, any file system or series, optionally averaged), failed systemd units,
-listening ports, and TCP or HTTP(S) probes run by the server (no agent needed). **Suggested checks**
+listening ports, TCP or HTTP(S) probes run by the server (no agent needed), and service probes: PostgreSQL, Apache,
+Proxmox (including whether a given VM is running) and the state of a Docker Compose stack. **Suggested checks**
 proposes them from what the agent reports. A check alerts after *N* consecutive bad results
 (soft → hard state); flapping checks are recognised and kept quiet.
 

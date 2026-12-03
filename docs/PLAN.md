@@ -162,7 +162,13 @@
 > Apache httpd (`mod_status` busy workers and traffic) and Proxmox VE (nodes offline, quorum, CPU,
 > memory, storage). A snapshot is shared by the probes of one service for 15 s. The catalog is code:
 > a template or a check only names the probe, it never carries SQL or a command. New built-in
-> templates `postgresql-database` and `apache-httpd-status`; `proxmox-ve` v2. Limit: Apache restricts
+> templates `postgresql-database` and `apache-httpd-status`; `proxmox-ve` v2. Later: `proxmox.vm_running` (one VM by vmid,
+> from the same `/cluster/resources` snapshot) and `docker.stack_not_running` / `stack_unhealthy` / `stack_running` (one
+> `GET /containers/json` through the node's `docker` capability, agent or SSH, grouped by the Compose project label).
+> Then: VM resource probes, per-container and newer-image probes, templates `proxmox-vm` and `docker-stack`, the `forecast`
+> check kind (linear fit of a telemetry series, days left), and alerts as the activation point of workflows: alert-trigger
+> filters (check, node, probe, severity), `from_alert` binding for `container`, `proxmox` and the new `stack` step, and
+> `{{trigger.*}}` in messages (`workflows/model.py: bind_alert, alert_matches`; the engine passes the alert in the run context). Limit: Apache restricts
 > `server-status` to localhost by default, so the Janus-Ops server must be allowed to read it.
 >
 > **v0.27** — **workflows: webhook trigger and conditional branches** (migration `0024`): a signed

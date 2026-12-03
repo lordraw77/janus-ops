@@ -31,6 +31,21 @@ async def _snapshot(ctx: Ctx, target: Target) -> dict[str, Any]:
         # a shared storage is the same space on every node: counted once
         name = str(r["storage"]) if r.get("shared") else f"{r['node']}/{r['storage']}"
         storages[name] = 100.0 * float(r.get("disk", 0)) / float(r["maxdisk"])
+    vms = {
+        str(g["vmid"]): {
+            "name": str(g.get("name") or ""),
+            "status": str(g.get("status") or ""),
+            "node": str(g.get("node") or ""),
+            "type": str(g.get("type") or "qemu"),
+            "cpu_pct": 100.0 * float(g.get("cpu") or 0),
+            "mem_pct": (100.0 * float(g.get("mem") or 0) / float(g["maxmem"]))
+            if g.get("maxmem")
+            else 0.0,
+            "uptime_s": float(g.get("uptime") or 0),
+        }
+        for g in guests
+        if g.get("vmid") is not None
+    }
     cluster = [s for s in status if s.get("type") == "cluster"]
     return {
         "nodes_offline": float(len(nodes) - len(online)),
@@ -45,6 +60,7 @@ async def _snapshot(ctx: Ctx, target: Target) -> dict[str, Any]:
             default=0.0,
         ),
         "storages": storages,
+        "vms": vms,
         "guests_running": float(sum(1 for g in guests if g.get("status") == "running")),
         # a host outside any cluster has no cluster entry: nothing to lose quorum over
         "quorate": float(cluster[0].get("quorate", 1)) if cluster else 1.0,
@@ -84,6 +100,45 @@ def _running(s: dict[str, Any], _: dict[str, Any]) -> tuple[float, str]:
     return s["guests_running"], f"{fmt(s['guests_running'])} guests running"
 
 
+def _vm_running(s: dict[str, Any], args: dict[str, Any]) -> tuple[float, str]:
+    vmid = str(args["vmid"]).strip()
+    vm = s["vms"].get(vmid)
+    if vm is None:
+        raise ProbeError("no_such_guest", f"vmid {vmid}")
+    label = f"{vm['name']} ({vmid})" if vm["name"] else vmid
+    return float(vm["status"] == "running"), f"VM {label} is {vm['status'] or 'unknown'}"
+
+
+def _vm(s: dict[str, Any], args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    vmid = str(args["vmid"]).strip()
+    vm = s["vms"].get(vmid)
+    if vm is None:
+        raise ProbeError("no_such_guest", f"vmid {vmid}")
+    return (f"{vm['name']} ({vmid})" if vm["name"] else vmid), vm
+
+
+def _vm_cpu(s: dict[str, Any], args: dict[str, Any]) -> tuple[float, str]:
+    label, vm = _vm(s, args)
+    if vm["status"] != "running":
+        return 0.0, f"VM {label} is {vm['status'] or 'unknown'}"
+    return vm["cpu_pct"], f"VM {label} at {vm['cpu_pct']:.1f}% CPU"
+
+
+def _vm_mem(s: dict[str, Any], args: dict[str, Any]) -> tuple[float, str]:
+    label, vm = _vm(s, args)
+    if vm["status"] != "running":
+        return 0.0, f"VM {label} is {vm['status'] or 'unknown'}"
+    return vm["mem_pct"], f"VM {label} at {vm['mem_pct']:.1f}% memory"
+
+
+def _vm_uptime(s: dict[str, Any], args: dict[str, Any]) -> tuple[float, str]:
+    label, vm = _vm(s, args)
+    if vm["status"] != "running":
+        return 0.0, f"VM {label} is {vm['status'] or 'unknown'}"
+    up = vm["uptime_s"]
+    return up, f"VM {label} up for {up / 3600:.1f} h"
+
+
 def _p(
     name: str, unit: str, description: str, extract: Any, args: dict[str, bool] | None = None
 ) -> Probe:
@@ -96,5 +151,21 @@ PROBES = [
     _p("node_cpu_max_pct", "%", "CPU use of the busiest node", _cpu),
     _p("node_mem_max_pct", "%", "Memory use of the fullest node", _mem),
     _p("storage_max_pct", "%", "Fullest storage (or the one named)", _storage, {"storage": False}),
+    _p(
+        "vm_running",
+        "",
+        "1 when the VM (or container) with this vmid is running, 0 when not",
+        _vm_running,
+        {"vmid": True},
+    ),
+    _p("vm_cpu_pct", "%", "CPU use of one VM or container (by vmid)", _vm_cpu, {"vmid": True}),
+    _p("vm_mem_pct", "%", "Memory use of one VM or container (by vmid)", _vm_mem, {"vmid": True}),
+    _p(
+        "vm_uptime_s",
+        "s",
+        "Seconds since the VM (or container) started, 0 when stopped: catches an unexpected reboot",
+        _vm_uptime,
+        {"vmid": True},
+    ),
     _p("guests_running", "", "Guests running in the cluster", _running),
 ]

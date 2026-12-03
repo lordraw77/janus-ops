@@ -258,3 +258,22 @@ def compute_stats(s: dict[str, Any]) -> dict[str, float | None]:
 
 def path(*parts: str) -> str:
     return "/" + "/".join(quote(p, safe="") for p in parts)
+
+
+async def check_image(opener: Opener, ref: str) -> str:
+    """Compare the registry digest of a container's image with the local one (no pull).
+
+    Returns "up_to_date" or "update_available"; raises DockerError otherwise.
+    """
+    old = await call(opener, "GET", path("containers", ref, "json"))
+    image = (old.get("Config") or {}).get("Image") or ""
+    if not image or image.startswith("sha256:"):
+        raise DockerError("no_registry_image", 0, image)
+    quoted = quote(image, safe="/:@")
+    remote = await call(opener, "GET", f"/distribution/{quoted}/json")
+    digest = ((remote or {}).get("Descriptor") or {}).get("digest")
+    local = await call(opener, "GET", f"/images/{quote(old['Image'], safe=':')}/json")
+    if not digest:
+        raise DockerError("registry_unavailable")
+    known = [d.split("@")[-1] for d in (local.get("RepoDigests") or [])]
+    return "up_to_date" if digest in known else "update_available"

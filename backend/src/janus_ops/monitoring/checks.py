@@ -13,8 +13,12 @@ Kinds:
            `pgrep` through the agent (exec allowed on the node, Linux).
 - logs:    the journal of a systemd unit (last minutes) or the tail of a file under /var/log has
            no lines with error words, through the agent (exec allowed on the node, Linux).
-- probe:   one named measurement of a service (PostgreSQL, Apache status, Proxmox), read by a
-           connector in the server (monitoring/probes); the number is compared with the thresholds.
+- probe:   one named measurement of a service (PostgreSQL, Apache status, Proxmox, Docker), read by
+           a connector in the server (monitoring/probes); the number is graded by the thresholds.
+- forecast: when a telemetry series (a file system's use, say) reaches a limit, by a straight line
+           fitted to the last hours or days of the agent's samples. The value is the days left
+           (capped at 3650); warn/crit are "fewer days than". Configurable: the series, the window
+           the line is fitted to, and the limit. Needs the agent's telemetry (kept 30 days).
 - snmp:    one numeric OID read by SNMP GET from the server (FR-82, no agent needed); the
            value times `scale` is compared with the thresholds. Needs the node's SNMP capability.
 """
@@ -57,6 +61,7 @@ Kind = Literal[
     "probe",
     "process",
     "logs",
+    "forecast",
 ]
 FACTS_STALE = timedelta(minutes=3)
 METRIC_STALE = timedelta(minutes=5)
@@ -76,6 +81,27 @@ class MetricParams(_Params):
     labels: dict[str, str] = Field(default_factory=dict, max_length=4)
     # 0 = latest value; otherwise the average over this many seconds
     window_s: int = Field(default=0, ge=0, le=3600)
+
+    @field_validator("labels")
+    @classmethod
+    def _labels(cls, value: dict[str, str]) -> dict[str, str]:
+        for k, v in value.items():
+            if not LABEL_KEY.match(k) or len(v) > 128:
+                raise ValueError("invalid label")
+        return value
+
+
+FORECAST_MIN_POINTS = 10
+FORECAST_CAP_DAYS = 3650.0
+
+
+class ForecastParams(_Params):
+    metric: str = Field(pattern=NAME.pattern)
+    labels: dict[str, str] = Field(default_factory=dict, max_length=4)
+    # how much history the line is fitted to: short reacts to a sudden growth, long smooths it
+    window_h: int = Field(default=72, ge=2, le=720)
+    # the value that counts as "full" (100 for a percentage)
+    limit: float = Field(default=100.0, gt=0, le=1e15)
 
     @field_validator("labels")
     @classmethod
@@ -198,6 +224,17 @@ class ProbeParams(_Params):
     args: dict[str, str | bool] = Field(default_factory=dict, max_length=4)
     timeout_s: float = Field(default=10, gt=0, le=60)
 
+    @field_validator("args", mode="before")
+    @classmethod
+    def _numbers(cls, value: Any) -> Any:
+        # a macro that is exactly a number keeps its type (`{$VMID}` -> 100): the argument is text
+        if isinstance(value, dict):
+            return {
+                k: str(v) if isinstance(v, int | float) and not isinstance(v, bool) else v
+                for k, v in value.items()
+            }
+        return value
+
     @model_validator(mode="after")
     def _known(self) -> "ProbeParams":
         probe = probes.CATALOG.get(self.probe)
@@ -238,11 +275,12 @@ PARAMS: dict[str, type[_Params]] = {
     "probe": ProbeParams,
     "process": ProcessParams,
     "logs": LogsParams,
+    "forecast": ForecastParams,
 }
 # kinds whose value can be compared with thresholds
-THRESHOLDS = {"metric", "tcp", "http", "snmp", "probe", "logs"}
+THRESHOLDS = {"metric", "tcp", "http", "snmp", "probe", "logs", "forecast"}
 # kinds that need the agent
-NEEDS_AGENT = {"host", "metric", "systemd", "port"}
+NEEDS_AGENT = {"host", "metric", "systemd", "port", "forecast"}
 
 
 @dataclass
@@ -323,6 +361,76 @@ async def _metric(conn: AsyncConnection, c: Check) -> Result:
         limits += f" crit {op} {_fmt(c.crit) if c.crit is not None else '-'})"
     avg = f" avg {p.window_s}s" if p.window_s else ""
     return Result(state, f"{label}{avg} = {_fmt(value)}{unit}{limits}", {"value": value})
+
+
+def grade_forecast(c: Check, rows: list[tuple[dict[str, str], float, int, float]]) -> Result:
+    """Days until the limit, for each series: (labels, slope per second, points, last value). The
+    series that runs out first decides. A line that does not rise never reaches the limit."""
+    p = ForecastParams.model_validate(c.params)
+    found: list[tuple[float, dict[str, str], float, float]] = []
+    for labels, slope, n, last in rows:
+        if n < FORECAST_MIN_POINTS or slope is None:
+            continue
+        per_day = slope * 86400.0
+        if last >= p.limit:
+            days = 0.0
+        elif per_day <= 0:
+            days = FORECAST_CAP_DAYS
+        else:
+            days = min(FORECAST_CAP_DAYS, (p.limit - last) / per_day)
+        found.append((days, labels, last, per_day))
+    if not found:
+        return Result("unknown", f"Not enough history of {p.metric} (need {FORECAST_MIN_POINTS}+)")
+    days, labels, last, per_day = min(found, key=lambda f: f[0])
+    where = ", ".join(f"{k}={v}" for k, v in labels.items())
+    label = f"{p.metric}{{{where}}}" if where else p.metric
+    unit = "%" if p.metric.endswith("_pct") else ""
+    if days >= FORECAST_CAP_DAYS:
+        what = f"{label} = {_fmt(last)}{unit}, not rising: does not reach {_fmt(p.limit)}{unit}"
+    elif days <= 0:
+        what = f"{label} = {_fmt(last)}{unit}, already at the limit {_fmt(p.limit)}{unit}"
+    else:
+        what = (
+            f"{label} = {_fmt(last)}{unit}, {per_day:+.2f}{unit}/day: "
+            f"reaches {_fmt(p.limit)}{unit} in {_fmt(days)} days (line over {p.window_h} h)"
+        )
+    state = grade(days, c.comparison, c.warn, c.crit)
+    if c.comparison:
+        what += (
+            f" (warn < {_fmt(c.warn) if c.warn is not None else '-'},"
+            f" crit < {_fmt(c.crit) if c.crit is not None else '-'} days)"
+        )
+    return Result(state, what, {"days": days})
+
+
+_FORECAST = """
+SELECT s.labels, g.slope, g.n, l.value AS last FROM metric_series s
+JOIN LATERAL (
+  SELECT regr_slope(value, extract(epoch FROM time)) AS slope, count(*) AS n
+  FROM metric_point WHERE series_id = s.id AND time > now() - CAST(:window AS interval)) g ON true
+JOIN LATERAL (
+  SELECT value FROM metric_point WHERE series_id = s.id
+  AND time > now() - CAST(:stale AS interval) ORDER BY time DESC LIMIT 1) l ON true
+WHERE s.node_id = :node AND s.name = :name AND s.labels @> CAST(:labels AS jsonb)
+"""
+
+
+async def _forecast(conn: AsyncConnection, c: Check) -> Result:
+    p = ForecastParams.model_validate(c.params)
+    rows = await conn.execute(
+        text(_FORECAST),
+        {
+            "node": c.node_id,
+            "name": p.metric,
+            "labels": json.dumps(p.labels),
+            "window": timedelta(hours=p.window_h),
+            "stale": METRIC_STALE,
+        },
+    )
+    data = [(dict(r.labels), r.slope, int(r.n), float(r.last)) for r in rows]
+    if not data:
+        return Result("unknown", f"No recent data for {p.metric}")
+    return grade_forecast(c, data)
 
 
 async def _facts(conn: AsyncConnection, node_id: str) -> dict[str, Any] | None:
@@ -583,6 +691,8 @@ async def evaluate(
             return Result("crit", f"Agent not connected (last seen {seen})")
         if c.kind == "metric":
             return await _metric(conn, c)
+        if c.kind == "forecast":
+            return await _forecast(conn, c)
         if c.kind == "systemd":
             return await _systemd(conn, c)
         if c.kind == "port":

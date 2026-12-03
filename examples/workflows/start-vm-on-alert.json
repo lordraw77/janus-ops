@@ -1,0 +1,26 @@
+{
+  "trigger": {
+    "type": "alert",
+    "probe": "proxmox.vm_running",
+    "state": "crit"
+  },
+  "steps": [
+    {
+      "id": "start",
+      "action": "proxmox",
+      "params": {
+        "from_alert": true,
+        "op": "start",
+        "wait_s": 120
+      }
+    },
+    {
+      "id": "tell",
+      "action": "notify",
+      "params": {
+        "channel_id": "00000000-0000-0000-0000-00000000000c",
+        "message": "{{trigger.check}} on {{trigger.node}}: {{trigger.output}}. Start: {{start.status}}"
+      }
+    }
+  ]
+}

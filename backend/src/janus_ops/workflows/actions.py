@@ -11,6 +11,7 @@ succeeds or fails the step, so a later step can branch on it with a condition.
 
 import asyncio
 import contextlib
+import json
 import logging
 import ssl
 import time
@@ -212,6 +213,49 @@ async def container(params: dict[str, Any], actor: str) -> dict[str, Any]:
     return ok(f"{name}: {op} done")
 
 
+async def stack(params: dict[str, Any], actor: str) -> dict[str, Any]:
+    """Every container of a Compose project: its state, or start, stop or restart all of them."""
+    access = SERVICES.docker
+    if access is None:
+        return fail("docker_unavailable")
+    project, op = params["project"], params["op"]
+    try:
+        host = await access.host(str(params["node_id"]))
+        if host.via != "agent":
+            return fail("container_needs_agent", "only hosts reached through their agent")
+        opener = await access.opener(host, (actor, ""))
+        rows = await docker.call(
+            opener,
+            "GET",
+            "/containers/json",
+            {
+                "all": True,
+                "filters": json.dumps({"label": [f"com.docker.compose.project={project}"]}),
+            },
+        )
+        if not rows:
+            return fail("no_such_stack", project)
+        if op == "status":
+            running = sum(1 for c in rows if c.get("State") == "running")
+            outcome = _want(params["expect"], running == len(rows), f"stack {project}")
+            if params["expect"] == "stopped":
+                outcome = _want("stopped", running == 0, f"stack {project}")
+            outcome["output"] = f"stack {project}: {running} of {len(rows)} running"
+            return outcome
+        query = {"t": 10} if op in ("stop", "restart") else None
+        failed: list[str] = []
+        for c in rows:
+            try:
+                await docker.call(opener, "POST", docker.path("containers", c["Id"], op), query)
+            except docker.DockerError as exc:
+                failed.append(f"{(c.get('Names') or ['?'])[0].lstrip('/')}: {exc.code}")
+    except docker.DockerError as exc:
+        return fail(exc.code, (exc.detail or "")[:300])
+    if failed:
+        return fail("partial_failure", "; ".join(failed)[:300])
+    return ok(f"stack {project}: {op} done on {len(rows)} containers")
+
+
 # ---------------------------------------------------------------- network
 
 
@@ -341,11 +385,26 @@ async def _task(access: ProxmoxAccess, key: str, node: str, upid: str, wait_s: i
         await asyncio.sleep(2)
 
 
+async def _locate(access: ProxmoxAccess, params: dict[str, Any]) -> dict[str, Any]:
+    """The Proxmox node and the kind of a guest known only by its vmid (a `from_alert` step)."""
+    if params.get("pve_node"):
+        return params
+    resources = await access.call(str(params["cluster"]), "GET", "/cluster/resources")
+    for r in resources or []:
+        if r.get("type") in ("qemu", "lxc") and r.get("vmid") == params["vmid"] and r.get("node"):
+            return {**params, "pve_node": r["node"], "kind": r["type"]}
+    raise PveError("no_such_guest", 404, f"vmid {params['vmid']}")
+
+
 async def proxmox(params: dict[str, Any]) -> dict[str, Any]:
     access = SERVICES.proxmox
     if access is None:
         return fail("proxmox_unavailable")
     key, op = str(params["cluster"]), params["op"]
+    try:
+        params = await _locate(access, params)
+    except PveError as exc:
+        return fail(exc.code, (exc.detail or "")[:300])
     what = f"{params['kind']} {params['vmid']}"
     try:
         if op == "status":
@@ -391,6 +450,8 @@ async def run(
         return await process(engine, hub, params)
     if action == "container":
         return await container(params, actor)
+    if action == "stack":
+        return await stack(params, actor)
     if action == "http":
         return await http(engine, params)
     if action == "port":

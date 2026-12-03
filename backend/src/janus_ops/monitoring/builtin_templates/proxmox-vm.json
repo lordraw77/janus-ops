@@ -1,0 +1,100 @@
+{
+  "slug": "proxmox-vm",
+  "version": 1,
+  "name": "Proxmox VM (one guest)",
+  "category": "proxmox",
+  "description": "One VM or container of a Proxmox cluster, picked by its vmid: running, CPU, memory and an unexpected reboot. Apply it once per guest, on a host with the Proxmox access.",
+  "requires": "proxmox",
+  "macros": [
+    {
+      "name": "VMID",
+      "default": "100",
+      "description": "The vmid of the VM or container (apply the template once for each)"
+    },
+    {
+      "name": "CPU_WARN",
+      "default": 85,
+      "description": "CPU, warning %"
+    },
+    {
+      "name": "CPU_CRIT",
+      "default": 95,
+      "description": "CPU, critical %"
+    },
+    {
+      "name": "MEM_WARN",
+      "default": 85,
+      "description": "Memory, warning %"
+    },
+    {
+      "name": "MEM_CRIT",
+      "default": 95,
+      "description": "Memory, critical %"
+    },
+    {
+      "name": "REBOOT_WARN_S",
+      "default": 300,
+      "description": "Uptime below this many seconds: warning (it restarted just now)"
+    }
+  ],
+  "items": [
+    {
+      "name": "VM {$VMID} running",
+      "kind": "probe",
+      "params": {
+        "probe": "proxmox.vm_running",
+        "args": {
+          "vmid": "{$VMID}"
+        }
+      },
+      "interval_s": 30,
+      "check_cycles": 1,
+      "comparison": "lt",
+      "crit": 1
+    },
+    {
+      "name": "VM {$VMID} CPU",
+      "kind": "probe",
+      "params": {
+        "probe": "proxmox.vm_cpu_pct",
+        "args": {
+          "vmid": "{$VMID}"
+        }
+      },
+      "interval_s": 60,
+      "check_cycles": 3,
+      "comparison": "gt",
+      "warn": "{$CPU_WARN}",
+      "crit": "{$CPU_CRIT}"
+    },
+    {
+      "name": "VM {$VMID} memory",
+      "kind": "probe",
+      "params": {
+        "probe": "proxmox.vm_mem_pct",
+        "args": {
+          "vmid": "{$VMID}"
+        }
+      },
+      "interval_s": 60,
+      "check_cycles": 3,
+      "comparison": "gt",
+      "warn": "{$MEM_WARN}",
+      "crit": "{$MEM_CRIT}"
+    },
+    {
+      "name": "VM {$VMID} restarted",
+      "kind": "probe",
+      "params": {
+        "probe": "proxmox.vm_uptime_s",
+        "args": {
+          "vmid": "{$VMID}"
+        }
+      },
+      "interval_s": 60,
+      "check_cycles": 1,
+      "comparison": "lt",
+      "warn": "{$REBOOT_WARN_S}"
+    }
+  ]
+}

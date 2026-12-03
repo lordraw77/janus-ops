@@ -233,7 +233,7 @@ function WorkflowDialog({
         <div className="max-h-[68vh] overflow-y-auto pr-1">
           {mode === "graph" && (
             <div className="space-y-3">
-              <TriggerFields trigger={def.trigger} onChange={(trigger) => setDef({ ...def, trigger })} checks={checks.data ?? []} />
+              <TriggerFields trigger={def.trigger} onChange={(trigger) => setDef({ ...def, trigger })} checks={checks.data ?? []} nodes={nodes.data ?? []} />
               <WorkflowGraph
                 value={def}
                 onChange={setDef}

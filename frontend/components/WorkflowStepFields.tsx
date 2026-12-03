@@ -9,6 +9,7 @@ const OPS: Record<string, [string, string][]> = {
   service: [["status", "Check it"], ["start", "Start"], ["stop", "Stop"], ["restart", "Restart"], ["reload", "Reload"]],
   process: [["check", "Check it"], ["kill", "Kill"]],
   container: [["status", "Check it"], ["start", "Start"], ["stop", "Stop"], ["restart", "Restart"]],
+  stack: [["status", "Check it"], ["start", "Start"], ["stop", "Stop"], ["restart", "Restart"]],
   proxmox: [["status", "Check it"], ["start", "Start"], ["shutdown", "Shut down"], ["stop", "Stop (power off)"], ["reboot", "Reboot"], ["snapshot", "Take a snapshot"]],
 };
 
@@ -140,22 +141,33 @@ export function StepFields({
                 <TextInput value={String(s.params.channel_id ?? "")} onChange={(e) => onParams({ channel_id: e.target.value })} placeholder="channel id" className="font-mono" />
               )}
             </Field>
-            <Field label="Message" hint="Quote an earlier step with {{step_id.output}} or {{step_id.status}}.">
+            <Field label="Message" hint="Quote an earlier step with {{step_id.output}} or {{step_id.status}}; for an alert-started run also {{trigger.node}}, {{trigger.check}}, {{trigger.state}}, {{trigger.output}}, {{trigger.target}}.">
               <TextInput value={String(s.params.message ?? "")} maxLength={500} onChange={(e) => onParams({ message: e.target.value })} />
             </Field>
           </>
         )}
-        {(s.action === "service" || s.action === "process" || s.action === "container") && (
+        {(s.action === "container" || s.action === "stack" || s.action === "proxmox") && (
+          <label className="flex items-start gap-2 text-xs text-fg-secondary">
+            <input type="checkbox" className="mt-0.5" checked={Boolean(s.params.from_alert)} onChange={(e) => onParams({ from_alert: e.target.checked })} />
+            <span>
+              Act on the target of the alert that starts this workflow
+              <span className="block text-[11px] text-fg-muted">
+                {s.action === "proxmox" ? "The VM of a proxmox.vm_* check" : s.action === "stack" ? "The stack of a docker.stack_* check" : "The container of a docker_container.* check"}, on the host of that check. Only for the trigger “When a check raises a problem”.
+              </span>
+            </span>
+          </label>
+        )}
+        {(s.action === "service" || s.action === "process" || ((s.action === "container" || s.action === "stack") && !s.params.from_alert)) && (
           <>
             <div className={compact ? "grid gap-2" : "grid gap-2 sm:grid-cols-2"}>
-              <NodeSelect nodes={nodes} value={String(s.params.node_id ?? "")} onChange={(v) => onParams({ node_id: v })} hint={s.action === "container" ? "A host with the Docker capability, reached through its agent." : "Its agent must allow commands."} />
+              <NodeSelect nodes={nodes} value={String(s.params.node_id ?? "")} onChange={(v) => onParams({ node_id: v })} hint={s.action === "container" || s.action === "stack" ? "A host with the Docker capability, reached through its agent." : "Its agent must allow commands."} />
               <Pick label="What to do" value={String(s.params.op ?? "")} options={OPS[s.action]} onChange={(v) => onParams({ op: v })} />
             </div>
             <Field
-              label={s.action === "service" ? "Service or unit" : s.action === "process" ? "Process name" : "Container name"}
+              label={s.action === "service" ? "Service or unit" : s.action === "process" ? "Process name" : s.action === "stack" ? "Stack (Compose project)" : "Container name"}
               hint={s.action === "process" ? "The exact name, as pgrep -x sees it (15 characters at most on Linux)." : s.action === "service" ? "A systemd unit (nginx, sshd.service) or a Windows service name." : undefined}
             >
-              <TextInput value={String(s.params.name ?? "")} maxLength={128} onChange={(e) => onParams({ name: e.target.value })} className="font-mono" placeholder={s.action === "service" ? "nginx" : s.action === "process" ? "java" : "web"} />
+              <TextInput value={String((s.action === "stack" ? s.params.project : s.params.name) ?? "")} maxLength={128} onChange={(e) => onParams(s.action === "stack" ? { project: e.target.value } : { name: e.target.value })} className="font-mono" placeholder={s.action === "service" ? "nginx" : s.action === "process" ? "java" : s.action === "stack" ? "myapp" : "web"} />
             </Field>
             {(s.params.op === "status" || s.params.op === "check") && (
               <Pick label="The step succeeds when it is" value={String(s.params.expect ?? "running")} options={[["running", "running"], ["stopped", "stopped"]]} onChange={(v) => onParams({ expect: v })} hint="Use a condition on this step to react when it is not." />
@@ -165,9 +177,20 @@ export function StepFields({
             )}
           </>
         )}
+        {(s.action === "container" || s.action === "stack") && Boolean(s.params.from_alert) && (
+          <>
+            <Pick label="What to do" value={String(s.params.op ?? "")} options={OPS[s.action]} onChange={(v) => onParams({ op: v })} />
+            {s.params.op === "status" && (
+              <Pick label="The step succeeds when it is" value={String(s.params.expect ?? "running")} options={[["running", "running"], ["stopped", "stopped"]]} onChange={(v) => onParams({ expect: v })} />
+            )}
+          </>
+        )}
         {s.action === "proxmox" && (
           <>
-            <NodeSelect nodes={nodes} value={String(s.params.cluster ?? "")} onChange={(v) => onParams({ cluster: v })} label="Proxmox host" hint="Any host of the cluster that has the Proxmox capability." />
+            {!s.params.from_alert && (
+              <NodeSelect nodes={nodes} value={String(s.params.cluster ?? "")} onChange={(v) => onParams({ cluster: v })} label="Proxmox host" hint="Any host of the cluster that has the Proxmox capability." />
+            )}
+            {!s.params.from_alert && (
             <div className={compact ? "grid gap-2" : "grid gap-2 sm:grid-cols-3"}>
               <Field label="Proxmox node name">
                 <TextInput value={String(s.params.pve_node ?? "")} maxLength={63} onChange={(e) => onParams({ pve_node: e.target.value })} className="font-mono" placeholder="pve1" />
@@ -177,6 +200,7 @@ export function StepFields({
                 <TextInput type="number" min={100} value={Number(s.params.vmid ?? 100)} onChange={(e) => onParams({ vmid: Number(e.target.value) })} />
               </Field>
             </div>
+            )}
             <Pick label="What to do" value={String(s.params.op ?? "status")} options={OPS.proxmox} onChange={(v) => onParams({ op: v })} />
             {s.params.op === "status" && (
               <Pick label="The step succeeds when it is" value={String(s.params.expect ?? "running")} options={[["running", "running"], ["stopped", "stopped"]]} onChange={(v) => onParams({ expect: v })} />

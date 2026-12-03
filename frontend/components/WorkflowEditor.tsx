@@ -118,7 +118,7 @@ export function WorkflowEditor({
   return (
     <div className="space-y-0">
       {/* trigger */}
-      <TriggerFields trigger={value.trigger} onChange={setTrigger} checks={checks} />
+      <TriggerFields trigger={value.trigger} onChange={setTrigger} checks={checks} nodes={nodes} />
 
       {/* steps */}
       {value.steps.map((s, i) => {

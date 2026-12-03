@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from janus_ops.agents import exec as node_exec
 from janus_ops.agents.hub import AgentHub
+from janus_ops.containers.access import DockerAccess
 from janus_ops.monitoring import fritz, probes, snmp_poll
 from janus_ops.monitoring.checks import (
     Check,
@@ -149,11 +150,13 @@ class Engine:
         hub: AgentHub,
         proxmox: ProxmoxAccess | None = None,
         vault: Vault | None = None,
+        docker: DockerAccess | None = None,
     ) -> None:
         self.db = engine
         self.hub = hub
         self.proxmox = proxmox  # for the `backup` kind
         self.vault = vault  # for the `snmp` kind: the community or the SNMPv3 keys
+        self.docker = docker  # for the `docker.*` probes
         self.wake = asyncio.Event()
 
     async def run(self) -> None:
@@ -200,7 +203,7 @@ class Engine:
             result = await self._service(check, online)
         elif check.kind in ("process", "logs"):
             result = await self._exec_check(check, online)
-        elif check.kind in ("metric", "systemd", "port") and not online:
+        elif check.kind in ("metric", "systemd", "port", "forecast") and not online:
             # no fresh data while the agent is away: the host check reports it
             result = Result("unknown", "Agent not connected")
         elif check.kind == "snmp":
@@ -208,7 +211,9 @@ class Engine:
         elif check.kind == "fritzbox":
             result = await self._fritzbox(check)
         elif check.kind == "probe":
-            result = await evaluate_probe(probes.Ctx(self.db, self.vault, self.proxmox), check)
+            result = await evaluate_probe(
+                probes.Ctx(self.db, self.vault, self.proxmox, self.docker), check
+            )
         else:
             async with self.db.connect() as conn:
                 result = await evaluate(conn, check, online, row.last_seen_at, self.proxmox)

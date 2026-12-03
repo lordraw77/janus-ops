@@ -177,7 +177,7 @@ export function CheckEditor({
   const [error, setError] = useState<string | null>(null);
   const [logsSource, setLogsSource] = useState(String(check?.params?.source ?? "unit"));
   const p = (src?.params ?? {}) as Record<string, unknown>;
-  const thresholds = kind === "metric" || kind === "tcp" || kind === "http" || kind === "snmp" || kind === "probe" || kind === "logs";
+  const thresholds = kind === "metric" || kind === "tcp" || kind === "http" || kind === "snmp" || kind === "probe" || kind === "logs" || kind === "forecast";
   // SNMP: the OID comes from the catalog (with an instance for table columns) or is typed
   const catalog = useOidCatalog();
   const [catalogOpen, setCatalogOpen] = useState(false);
@@ -200,6 +200,18 @@ export function CheckEditor({
         if (k && v) labels[k] = v;
       }
       params = { metric: str(f.get("metric")), labels, window_s: num(f.get("window_s")) ?? 0 };
+    } else if (kind === "forecast") {
+      const labels: Record<string, string> = {};
+      for (const pair of String(f.get("labels") ?? "").split(",")) {
+        const [k, v] = pair.split("=").map((x) => x.trim());
+        if (k && v) labels[k] = v;
+      }
+      params = {
+        metric: str(f.get("metric")),
+        labels,
+        window_h: num(f.get("window_h")) ?? 72,
+        limit: num(f.get("limit")) ?? 100,
+      };
     } else if (kind === "systemd") params = { unit: str(f.get("unit")) };
     else if (kind === "service") params = { unit: str(f.get("unit")) };
     else if (kind === "fritzbox") params = { item: str(f.get("item")) };
@@ -308,6 +320,30 @@ export function CheckEditor({
             </Field>
           </>
         )}
+        {kind === "forecast" && (
+          <>
+            <Field label="Metric" hint="The series to project, e.g. fs.used_pct (a file system), mem.used_pct">
+              <TextInput name="metric" required defaultValue={String(p.metric ?? "fs.used_pct")} />
+            </Field>
+            <Field label="Labels" hint="Optional, e.g. mount=/ — empty = all series, the one that fills first counts">
+              <TextInput
+                name="labels"
+                defaultValue={Object.entries((p.labels as Record<string, string>) ?? {})
+                  .map(([k, v]) => `${k}=${v}`)
+                  .join(",")}
+              />
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Fit the line to the last (hours)" hint="2–720. Short follows a sudden growth, long smooths it">
+                <TextInput name="window_h" type="number" min={2} max={720} defaultValue={String(p.window_h ?? 72)} />
+              </Field>
+              <Field label="Full at" hint="100 for a percentage; the value that counts as full">
+                <TextInput name="limit" type="number" step="any" min={0} defaultValue={String(p.limit ?? 100)} />
+              </Field>
+            </div>
+            <p className="text-[11px] text-fg-muted">Alert when the days left are below: e.g. warn 14, crit 3. Needs the agent and some history (kept 30 days).</p>
+          </>
+        )}
         {kind === "fritzbox" && (
           <Field label="Item" hint="one part of the FRITZ!Box reading, polled over TR-064 from the server">
             <select name="item" required defaultValue={String(p.item ?? "wan_link")} className="w-full rounded border border-line bg-canvas px-2 py-1.5 text-xs">
@@ -338,6 +374,21 @@ export function CheckEditor({
             {"storage" in (probes.data?.find((x) => x.name === probe)?.args ?? {}) && (
               <Field label="Storage" hint="Empty = the fullest one">
                 <TextInput name="arg_storage" defaultValue={String(probeArgs.storage ?? "")} />
+              </Field>
+            )}
+            {"vmid" in (probes.data?.find((x) => x.name === probe)?.args ?? {}) && (
+              <Field label="VM id" hint="The vmid of the VM or container, as Proxmox shows it (100, 101…). Alert: below 1.">
+                <TextInput name="arg_vmid" required inputMode="numeric" pattern="[0-9]{1,9}" defaultValue={String(probeArgs.vmid ?? "")} placeholder="100" />
+              </Field>
+            )}
+            {"stack" in (probes.data?.find((x) => x.name === probe)?.args ?? {}) && (
+              <Field label="Stack" hint="The Compose project name, as in Containers → Stacks. Alert: above 0.">
+                <TextInput name="arg_stack" required defaultValue={String(probeArgs.stack ?? "")} placeholder="myapp" />
+              </Field>
+            )}
+            {"container" in (probes.data?.find((x) => x.name === probe)?.args ?? {}) && (
+              <Field label="Container" hint="The container name, as in Containers (not the image)">
+                <TextInput name="arg_container" required defaultValue={String(probeArgs.container ?? "")} placeholder="myapp-web-1" />
               </Field>
             )}
             {"service" in (probes.data?.find((x) => x.name === probe)?.args ?? {}) && (
@@ -520,15 +571,15 @@ export function CheckEditor({
         {thresholds && (
           <div className="grid grid-cols-3 gap-3">
             <Field label="Alert when">
-              <Select name="comparison" defaultValue={src?.comparison ?? "gt"}>
+              <Select name="comparison" defaultValue={src?.comparison ?? (kind === "forecast" ? "lt" : "gt")}>
                 <option value="gt">above</option>
                 <option value="lt">below</option>
               </Select>
             </Field>
-            <Field label={kind === "metric" || kind === "probe" || kind === "snmp" ? "Warn" : kind === "logs" ? "Warn (lines)" : "Warn (ms)"}>
+            <Field label={kind === "forecast" ? "Warn (days)" : kind === "metric" || kind === "probe" || kind === "snmp" ? "Warn" : kind === "logs" ? "Warn (lines)" : "Warn (ms)"}>
               <TextInput name="warn" type="number" step="any" defaultValue={src?.warn_threshold?.toString() ?? ""} />
             </Field>
-            <Field label={kind === "metric" || kind === "probe" || kind === "snmp" ? "Crit" : kind === "logs" ? "Crit (lines)" : "Crit (ms)"}>
+            <Field label={kind === "forecast" ? "Crit (days)" : kind === "metric" || kind === "probe" || kind === "snmp" ? "Crit" : kind === "logs" ? "Crit (lines)" : "Crit (ms)"}>
               <TextInput name="crit" type="number" step="any" defaultValue={src?.crit_threshold?.toString() ?? ""} />
             </Field>
           </div>

@@ -18,6 +18,7 @@ from typing import Any, Literal
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from janus_ops.containers.access import DockerAccess
 from janus_ops.crypto import DecryptionError
 from janus_ops.proxmox.access import ProxmoxAccess
 from janus_ops.vault import Vault, VaultUnavailable
@@ -48,6 +49,11 @@ ERRORS: dict[str, tuple[State, str]] = {
     "no_http": ("unknown", "the service has no health URL configured"),
     "proxmox_unavailable": ("unknown", "Proxmox access is not available"),
     "pve_error": ("unknown", "the Proxmox API refused or failed"),
+    "docker_unavailable": ("unknown", "Docker access is not available"),
+    "docker_error": ("unknown", "the Docker Engine refused or failed"),
+    "no_such_guest": ("crit", "the VM does not exist (any more) in the cluster"),
+    "no_such_container": ("crit", "the container does not exist on the node"),
+    "no_such_stack": ("crit", "the stack has no containers on the node"),
 }
 
 
@@ -59,6 +65,7 @@ class Ctx:
     db: AsyncEngine
     vault: Vault | None
     proxmox: ProxmoxAccess | None
+    docker: DockerAccess | None = None
 
 
 @dataclass(frozen=True)

@@ -334,3 +334,123 @@ def test_every_example_workflow_is_a_valid_definition() -> None:
     for path in found:
         definition = DefinitionIn.model_validate(json.loads(path.read_text()))
         assert definition.steps, path.name
+
+
+# ---------------------------------------------------------------- alerts as the activation point
+
+
+def _def(trigger: dict[str, object], *steps: dict[str, object]) -> dict[str, object]:
+    return {"trigger": trigger, "steps": list(steps)}
+
+
+def _step(step_id: str, action: str, **params: object) -> dict[str, object]:
+    return {"id": step_id, "action": action, "params": params}
+
+
+ALERT = {
+    "problem_id": "p1",
+    "check_id": "c1",
+    "node_id": "n1",
+    "node_name": "pve1",
+    "check_name": "VM 101 running",
+    "state": "crit",
+    "kind": "probe",
+    "probe": "proxmox.vm_running",
+    "args": {"vmid": "101"},
+    "output": "VM web (101) is stopped",
+    "target": "101",
+}
+
+
+@pytest.mark.parametrize(
+    ("trigger", "expected"),
+    [
+        ({}, True),
+        ({"check_id": "c1"}, True),
+        ({"check_id": "c2"}, False),
+        ({"node_id": "n2"}, False),
+        ({"probe": "proxmox.vm_running"}, True),
+        ({"probe": "proxmox."}, True),
+        ({"probe": "docker."}, False),
+        ({"probe": "proxmox.vm_cpu_pct"}, False),
+        ({"state": "crit"}, True),
+        ({"node_id": "n1", "probe": "proxmox.", "state": "crit"}, True),
+    ],
+)
+def test_alert_filters(trigger: dict[str, object], expected: bool) -> None:
+    from janus_ops.workflows.model import alert_matches
+
+    assert alert_matches(trigger, ALERT) is expected
+    assert alert_matches({"state": "crit"}, {**ALERT, "state": "warn"}) is False
+
+
+def test_a_step_takes_its_target_from_the_alert() -> None:
+    from janus_ops.workflows.model import StepIn, bind_alert
+
+    vm = StepIn.model_validate(_step("up", "proxmox", from_alert=True, op="start")).model_dump()
+    bound = bind_alert(vm, ALERT)["params"]
+    assert (bound["cluster"], bound["vmid"], bound["pve_node"]) == ("n1", 101, None)
+    stack = StepIn.model_validate(_step("s", "stack", from_alert=True, op="restart")).model_dump()
+    with pytest.raises(ValueError, match="alert_has_no_stack"):
+        bind_alert(stack, ALERT)
+    bound = bind_alert(stack, {**ALERT, "args": {"stack": "web"}})["params"]
+    assert (bound["node_id"], bound["project"]) == ("n1", "web")
+    box = StepIn.model_validate(_step("c", "container", from_alert=True, op="restart")).model_dump()
+    assert bind_alert(box, {**ALERT, "args": {"container": "app"}})["params"]["name"] == "app"
+    with pytest.raises(ValueError, match="no_alert"):
+        bind_alert(vm, None)
+    plain = {"id": "w", "action": "wait", "params": {"seconds": 5}}
+    assert bind_alert(plain, None) is plain
+
+
+def test_from_alert_rules() -> None:
+    from janus_ops.workflows.model import DefinitionIn, acts_on_any_alert_node, target_nodes
+
+    start = _step("up", "proxmox", from_alert=True, op="start")
+    ok = DefinitionIn.model_validate(_def({"type": "alert", "probe": "proxmox.vm_running"}, start))
+    assert acts_on_any_alert_node(ok.normal()) is True
+    named = DefinitionIn.model_validate(
+        _def({"type": "alert", "node_id": str(uuid.uuid4())}, start)
+    )
+    assert acts_on_any_alert_node(named.normal()) is False
+    assert len(target_nodes(named.normal())) == 1  # the trigger's node is checked against the scope
+    with pytest.raises(ValidationError):  # not started by an alert
+        DefinitionIn.model_validate(_def({"type": "manual"}, start))
+    with pytest.raises(ValidationError):  # the target is the alert's: no explicit one beside it
+        DefinitionIn.model_validate(
+            _def({"type": "alert"}, _step("x", "proxmox", from_alert=True, vmid=101, op="start"))
+        )
+    with pytest.raises(ValidationError):  # alert filters belong to the alert trigger
+        DefinitionIn.model_validate(_def({"type": "manual", "probe": "proxmox."}, start))
+    with pytest.raises(ValidationError):  # not a probe name
+        DefinitionIn.model_validate(_def({"type": "alert", "probe": "Bad Name"}, start))
+
+
+def test_from_alert_steps_still_wait_for_approval_unless_unattended() -> None:
+    from janus_ops.workflows.model import StepIn, needs_approval
+
+    step = StepIn.model_validate(_step("up", "proxmox", from_alert=True, op="start")).model_dump()
+    assert needs_approval(step) is True
+    step["unattended"] = True
+    assert needs_approval(step) is False
+
+
+def test_messages_quote_the_alert() -> None:
+    from janus_ops.workflows.model import render
+
+    text = (
+        "{{trigger.check}} on {{trigger.node}}: {{trigger.output}}"
+        " ({{trigger.target}}) {{s.status}}"
+    )
+    assert (
+        render(text, {"s": ("done", "")}, alert=ALERT)
+        == "VM 101 running on pve1: VM web (101) is stopped (101) ok"
+    )
+    assert render("{{trigger.node}}!", {}) == "!"  # not started by an alert: empty
+
+
+def test_a_step_may_not_be_called_trigger() -> None:
+    from janus_ops.workflows.model import DefinitionIn
+
+    with pytest.raises(ValidationError):
+        DefinitionIn.model_validate(_def({"type": "manual"}, _step("trigger", "wait", seconds=5)))

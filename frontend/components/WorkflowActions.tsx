@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, Bell, Box, Cog, Globe, HeartPulse, Plug, Plus, Server, ShieldCheck, Terminal, Timer } from "lucide-react";
+import { Activity, Bell, Box, Boxes, Cog, Globe, HeartPulse, Plug, Plus, Server, ShieldCheck, Terminal, Timer } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui";
@@ -13,6 +13,7 @@ export const ACTION_ICON: Record<Action, ReactNode> = {
   service: <Cog className={cls} aria-hidden />,
   process: <Activity className={cls} aria-hidden />,
   container: <Box className={cls} aria-hidden />,
+  stack: <Boxes className={cls} aria-hidden />,
   proxmox: <Server className={cls} aria-hidden />,
   http: <Globe className={cls} aria-hidden />,
   port: <Plug className={cls} aria-hidden />,
@@ -28,6 +29,7 @@ export const ACTION_TONE: Record<Action, string> = {
   service: "text-primary",
   process: "text-primary",
   container: "text-primary",
+  stack: "text-primary",
   proxmox: "text-primary",
   http: "text-telemetry",
   port: "text-telemetry",

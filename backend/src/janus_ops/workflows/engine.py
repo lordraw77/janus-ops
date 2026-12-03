@@ -30,6 +30,8 @@ from janus_ops.monitoring import notify
 from janus_ops.vault import Vault
 from janus_ops.workflows import actions
 from janus_ops.workflows.model import (
+    alert_matches,
+    bind_alert,
     changes_things,
     condition_met,
     describe,
@@ -40,6 +42,7 @@ from janus_ops.workflows.model import (
 log = logging.getLogger(__name__)
 
 SCHEDULER_TICK_S = 30
+TARGET_ARGS = ("vmid", "stack", "container")  # the probe arguments that name what is watched
 OUTPUT_KEEP = 64 * 1024
 FINAL = ("done", "failed", "skipped")  # step statuses that are never run again
 
@@ -305,6 +308,10 @@ async def _execute(
     results: dict[str, tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Runs one step and says how it went: ok, the output, the exit code and an error code."""
+    try:
+        step = bind_alert(step, run.context.get("alert"))
+    except ValueError as exc:
+        return {"ok": False, "output": "", "exit_code": None, "error": str(exc)}
     params = step["params"]
     async with engine.begin() as conn:
         await conn.execute(
@@ -371,7 +378,7 @@ async def _notify(
         return {"ok": False, "output": "", "exit_code": None, "error": "channel_disabled"}
     if vault is None:
         return {"ok": False, "output": "", "exit_code": None, "error": "vault_unavailable"}
-    body = render(params["message"], results)[:500]
+    body = render(params["message"], results, alert=run.context.get("alert"))[:500]
     message = notify.Message(
         event="workflow",
         state="ok",
@@ -621,28 +628,55 @@ async def tick(
         problems = list(
             await conn.execute(
                 text(
-                    "SELECT p.id, p.check_id, p.opened_at FROM problem p"
+                    "SELECT p.id, p.check_id, p.state, p.opened_at, c.node_id,"
+                    " c.name AS check_name, c.kind, c.params, n.name AS node_name, s.last_output"
+                    " FROM problem p JOIN service_check c ON c.id = p.check_id"
+                    " JOIN node n ON n.id = c.node_id"
+                    " LEFT JOIN check_state s ON s.check_id = p.check_id"
                     " WHERE p.opened_at > :c ORDER BY p.opened_at LIMIT 200"
                 ),
                 {"c": cursor},
             )
         )
+        watchers = (
+            list(
+                await conn.execute(
+                    text(
+                        "SELECT id, name, definition->'trigger' AS trigger FROM workflow"
+                        " WHERE enabled AND definition->'trigger'->>'type' = 'alert'"
+                    )
+                )
+            )
+            if problems
+            else []
+        )
     next_cursor = cursor
     for problem in problems:
         next_cursor = max(next_cursor, problem.opened_at)
-        async with engine.connect() as conn:
-            hits = list(
-                await conn.execute(
-                    text(
-                        "SELECT id, name FROM workflow WHERE enabled"
-                        " AND definition->'trigger'->>'type' = 'alert'"
-                        " AND (definition->'trigger'->>'check_id' IS NULL"
-                        "  OR definition->'trigger'->>'check_id' = CAST(:c AS text))"
-                    ),
-                    {"c": str(problem.check_id)},
-                )
+        params = problem.params or {}
+        probe = params.get("probe") if problem.kind == "probe" else None
+        # what the alert says: the run's steps and messages read it (`from_alert`, {{trigger.*}})
+        alert = {
+            "problem_id": str(problem.id),
+            "check_id": str(problem.check_id),
+            "node_id": str(problem.node_id),
+            "node_name": problem.node_name,
+            "check_name": problem.check_name,
+            "state": problem.state,
+            "kind": problem.kind,
+            "probe": probe,
+            "args": params.get("args") or {} if probe else {},
+            "output": (problem.last_output or "")[:300],
+            # the thing a probe watches, for {{trigger.target}}: a vmid, a stack, a container
+            "target": next(
+                (str(v) for k, v in (params.get("args") or {}).items() if k in TARGET_ARGS), ""
             )
-        for wf in hits:
+            if probe
+            else "",
+        }
+        for wf in watchers:
+            if not alert_matches(wf.trigger, alert):
+                continue
             await start_run(
                 engine,
                 hub,
@@ -651,7 +685,7 @@ async def tick(
                 wf.name,
                 "alert",
                 "scheduler",
-                {"problem_id": str(problem.id), "check_id": str(problem.check_id)},
+                {"problem_id": alert["problem_id"], "check_id": alert["check_id"], "alert": alert},
                 vault,
             )
             started += 1

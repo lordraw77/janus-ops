@@ -1,0 +1,59 @@
+{
+  "slug": "docker-stack",
+  "version": 1,
+  "name": "Docker stack (Compose project)",
+  "category": "container",
+  "description": "One Compose stack of a Docker host: every container running, none unhealthy, and a newer image available. Apply it once per stack, on a host with the Docker capability.",
+  "requires": "docker",
+  "macros": [
+    {
+      "name": "STACK",
+      "default": "myapp",
+      "description": "The Compose project name (Containers \u2192 Stacks); apply the template once for each"
+    }
+  ],
+  "items": [
+    {
+      "name": "Stack {$STACK} running",
+      "kind": "probe",
+      "params": {
+        "probe": "docker.stack_not_running",
+        "args": {
+          "stack": "{$STACK}"
+        }
+      },
+      "interval_s": 30,
+      "check_cycles": 2,
+      "comparison": "gt",
+      "crit": 0
+    },
+    {
+      "name": "Stack {$STACK} healthy",
+      "kind": "probe",
+      "params": {
+        "probe": "docker.stack_unhealthy",
+        "args": {
+          "stack": "{$STACK}"
+        }
+      },
+      "interval_s": 60,
+      "check_cycles": 3,
+      "comparison": "gt",
+      "crit": 0
+    },
+    {
+      "name": "Stack {$STACK} image updates",
+      "kind": "probe",
+      "params": {
+        "probe": "docker_image.stack_outdated",
+        "args": {
+          "stack": "{$STACK}"
+        }
+      },
+      "interval_s": 21600,
+      "check_cycles": 1,
+      "comparison": "gt",
+      "warn": 0
+    }
+  ]
+}

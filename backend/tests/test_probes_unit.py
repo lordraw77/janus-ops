@@ -9,8 +9,10 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from janus_ops.containers.docker import DockerError
 from janus_ops.monitoring import probes
 from janus_ops.monitoring.checks import Check, ProbeParams, evaluate_probe
+from janus_ops.monitoring.probes import docker as docker_probes
 from janus_ops.monitoring.probes import httpd, postgres
 from janus_ops.monitoring.probes import proxmox as pve
 from janus_ops.monitoring.probes.base import ERRORS, ProbeError, SnapshotCache
@@ -21,8 +23,10 @@ CTX = probes.Ctx(db=None, vault=None, proxmox=None)  # type: ignore[arg-type]
 
 @pytest.fixture(autouse=True)
 def fresh_caches() -> Iterator[None]:
-    for module in (postgres, httpd, pve):
+    for module in (postgres, httpd, pve, docker_probes):
         module.CACHE._items.clear()
+    for cache in (docker_probes.CONTAINER_CACHE, docker_probes.IMAGE_CACHE):
+        cache._items.clear()
     yield
 
 
@@ -65,7 +69,13 @@ def test_the_catalog_is_consistent() -> None:
     for name, probe in probes.CATALOG.items():
         assert name == f"{probe.connector}.{name.split('.', 1)[1]}"
         assert probe.connector in probes.CONNECTORS
-        assert probe.description and probe.requires in (None, "postgres", "proxmox", "snmp")
+        assert probe.description and probe.requires in (
+            None,
+            "postgres",
+            "proxmox",
+            "snmp",
+            "docker",
+        )
         assert all(isinstance(required, bool) for required in probe.args.values())
 
 
@@ -446,3 +456,167 @@ def test_a_snapshot_expires() -> None:
 
     asyncio.run(run())
     assert len(calls) == 2
+
+
+# ---------------------------------------------------------------- VM state and Docker stacks
+
+
+@pytest.mark.parametrize(
+    ("vmid", "state", "words"),
+    [("100", "ok", "is running"), ("101", "crit", "is stopped")],
+)
+def test_vm_running_probe(vmid: str, state: str, words: str) -> None:
+    ctx = _pve_ctx(_Pve([]))
+    result = asyncio.run(
+        evaluate_probe(ctx, _check("proxmox.vm_running", "lt", None, 1, vmid=vmid))
+    )
+    assert result.state == state and words in result.output
+
+
+def test_vm_running_probe_unknown_vmid_is_critical() -> None:
+    ctx = _pve_ctx(_Pve([]))
+    result = asyncio.run(evaluate_probe(ctx, _check("proxmox.vm_running", vmid="4242")))
+    assert result.state == "crit" and "does not exist" in result.output
+
+
+class _Docker:
+    def __init__(self, containers: list[dict[str, Any]]) -> None:
+        self.containers = containers
+
+    async def host(self, node_id: str) -> Any:
+        return object()
+
+    async def opener(self, host: Any, actor: tuple[str, str]) -> Any:
+        return object()
+
+
+def _docker_ctx(monkeypatch: pytest.MonkeyPatch, containers: list[dict[str, Any]]) -> probes.Ctx:
+    async def fake_call(*_: Any, **__: Any) -> Any:
+        return containers
+
+    monkeypatch.setattr("janus_ops.monitoring.probes.docker.docker.call", fake_call)
+    return probes.Ctx(db=None, vault=None, proxmox=None, docker=_Docker(containers))  # type: ignore[arg-type]
+
+
+def _c(name: str, state: str, status: str, project: str = "web") -> dict[str, Any]:
+    return {
+        "Names": [f"/{name}"],
+        "State": state,
+        "Status": status,
+        "Labels": {"com.docker.compose.project": project},
+    }
+
+
+def test_docker_stack_probes(monkeypatch: pytest.MonkeyPatch) -> None:
+    ctx = _docker_ctx(
+        monkeypatch,
+        [
+            _c("web-app-1", "running", "Up 2 hours (unhealthy)"),
+            _c("web-db-1", "exited", "Exited (1) 3 minutes ago"),
+            _c("other-1", "running", "Up", project="other"),
+        ],
+    )
+    down = asyncio.run(
+        evaluate_probe(ctx, _check("docker.stack_not_running", "gt", None, 0, stack="web"))
+    )
+    assert down.state == "crit" and "web-db-1" in down.output
+    bad = asyncio.run(
+        evaluate_probe(ctx, _check("docker.stack_unhealthy", "gt", None, 0, stack="web"))
+    )
+    assert bad.state == "crit" and "web-app-1" in bad.output
+    fine = asyncio.run(
+        evaluate_probe(ctx, _check("docker.stack_not_running", "gt", None, 0, stack="other"))
+    )
+    assert fine.state == "ok"
+    missing = asyncio.run(evaluate_probe(ctx, _check("docker.stack_running", stack="nope")))
+    assert missing.state == "crit"
+
+
+def test_docker_probe_without_access() -> None:
+    result = asyncio.run(evaluate_probe(CTX, _check("docker.stack_running", stack="web")))
+    assert result.state == "unknown"
+
+
+@pytest.mark.parametrize(
+    ("probe", "value", "words"),
+    [
+        ("proxmox.vm_cpu_pct", 40.0, "40.0% CPU"),
+        ("proxmox.vm_mem_pct", 50.0, "50.0% memory"),
+        ("proxmox.vm_uptime_s", 7200.0, "up for 2.0 h"),
+    ],
+)
+def test_vm_resource_probes(probe: str, value: float, words: str) -> None:
+    resources = [
+        {
+            "type": "qemu",
+            "vmid": 100,
+            "name": "web",
+            "node": "pve1",
+            "status": "running",
+            "cpu": 0.4,
+            "mem": 4,
+            "maxmem": 8,
+            "uptime": 7200,
+        },
+        {"type": "qemu", "vmid": 101, "status": "stopped", "node": "pve1"},
+    ]
+
+    class Access:
+        async def call(self, key: str, method: str, path: str) -> Any:
+            return resources if path == "/cluster/resources" else []
+
+    ctx = probes.Ctx(db=None, vault=None, proxmox=Access())  # type: ignore[arg-type]
+    result = asyncio.run(evaluate_probe(ctx, _check(probe, vmid="100")))
+    assert result.perf["value"] == pytest.approx(value) and words in result.output
+    stopped = asyncio.run(evaluate_probe(ctx, _check(probe, vmid="101")))
+    assert stopped.perf["value"] == 0 and "stopped" in stopped.output
+
+
+def test_docker_container_probes(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_call(opener: Any, method: str, path: str, query: Any = None) -> Any:
+        if path.endswith("/stats"):
+            return {
+                "memory_stats": {"usage": 90, "limit": 100, "stats": {}},
+                "cpu_stats": {},
+                "precpu_stats": {},
+            }
+        if "gone" in path:
+            raise DockerError("not_found", 404)
+        return {
+            "RestartCount": 7,
+            "State": {"Running": True, "Status": "running", "Health": {"Status": "unhealthy"}},
+        }
+
+    monkeypatch.setattr("janus_ops.monitoring.probes.docker.docker.call", fake_call)
+    ctx = probes.Ctx(db=None, vault=None, proxmox=None, docker=_Docker([]))  # type: ignore[arg-type]
+    for probe, value in (
+        ("docker_container.running", 1.0),
+        ("docker_container.healthy", 0.0),
+        ("docker_container.restarts", 7.0),
+        ("docker_container.mem_pct", 90.0),
+    ):
+        result = asyncio.run(evaluate_probe(ctx, _check(probe, container="app")))
+        assert result.perf["value"] == pytest.approx(value), probe
+    missing = asyncio.run(evaluate_probe(ctx, _check("docker_container.running", container="gone")))
+    assert missing.state == "crit" and "does not exist" in missing.output
+
+
+def test_docker_image_probe_counts_outdated(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_call(*_: Any, **__: Any) -> Any:
+        return [
+            {"Id": "a", "Names": ["/web-1"], "Labels": {}},
+            {"Id": "b", "Names": ["/db-1"], "Labels": {}},
+        ]
+
+    async def fake_check(opener: Any, ref: str) -> str:
+        if ref == "b":
+            raise DockerError("no_registry_image")
+        return "update_available"
+
+    monkeypatch.setattr("janus_ops.monitoring.probes.docker.docker.call", fake_call)
+    monkeypatch.setattr("janus_ops.monitoring.probes.docker.docker.check_image", fake_check)
+    ctx = probes.Ctx(db=None, vault=None, proxmox=None, docker=_Docker([]))  # type: ignore[arg-type]
+    result = asyncio.run(
+        evaluate_probe(ctx, _check("docker_image.stack_outdated", "gt", None, 0, stack="web"))
+    )
+    assert result.state == "crit" and "web-1" in result.output and "db-1" not in result.output

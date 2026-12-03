@@ -241,3 +241,67 @@ async def test_actions_without_their_service_fail_cleanly(monkeypatch: pytest.Mo
 async def test_an_unknown_action_is_not_swallowed() -> None:
     with pytest.raises(KeyError):
         await actions.run(None, None, {"action": "nope", "params": {}}, "me")  # type: ignore[arg-type]
+
+
+@sync
+async def test_a_guest_known_only_by_vmid_is_located(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Cluster(Pve):
+        async def call(
+            self, key: str, method: str, path: str, params: Any = None, data: Any = None
+        ) -> Any:
+            if path == "/cluster/resources":
+                return [{"type": "lxc", "vmid": 101, "node": "pve2"}]
+            return await super().call(key, method, path, params, data)
+
+    pve = Cluster()
+    monkeypatch.setattr(actions, "SERVICES", actions.Services(proxmox=pve))  # type: ignore[arg-type]
+    params = {**_guest("start", wait_s=0), "pve_node": None, "kind": "qemu"}
+    out = await actions.proxmox(params)
+    assert pve.calls[0][:2] == ("POST", "/nodes/pve2/lxc/101/status/start") and out["ok"] is True
+    gone = await actions.proxmox({**params, "vmid": 555})
+    assert (gone["ok"], gone["error"]) == (False, "no_such_guest")
+
+
+class Engine:
+    """Docker API fake: a stack of two containers, one stopped."""
+
+    def __init__(self) -> None:
+        self.posts: list[str] = []
+
+
+@sync
+async def test_a_stack_step_reads_and_changes_every_container(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    box = Engine()
+    rows = [
+        {"Id": "a1", "Names": ["/web-app-1"], "State": "running"},
+        {"Id": "b2", "Names": ["/web-db-1"], "State": "exited"},
+    ]
+
+    class Host:
+        via = "agent"
+
+    class Access:
+        async def host(self, node_id: str) -> Host:
+            return Host()
+
+        async def opener(self, host: Host, actor: tuple[str, str]) -> Any:
+            return object()
+
+    async def call(opener: Any, method: str, path: str, query: Any = None, body: Any = None) -> Any:
+        if method == "POST":
+            box.posts.append(path)
+            return None
+        return rows
+
+    monkeypatch.setattr(actions, "SERVICES", actions.Services(docker=Access()))  # type: ignore[arg-type]
+    monkeypatch.setattr(actions.docker, "call", call)
+    base = {"node_id": NODE, "project": "web", "op": "status", "expect": "running"}
+    status = await actions.stack(base, "me")
+    assert (status["ok"], status["output"]) == (False, "stack web: 1 of 2 running")
+    restarted = await actions.stack({**base, "op": "restart"}, "me")
+    assert restarted["ok"] is True
+    assert box.posts == ["/containers/a1/restart", "/containers/b2/restart"]
+    rows.clear()
+    assert (await actions.stack(base, "me"))["error"] == "no_such_stack"

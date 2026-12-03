@@ -405,7 +405,7 @@ Variables used by the Compose stack (`.env`):
 | `/api/v1/snmp-traps` · `/snmp-mibs` | Received traps, receiver status, MIB files |
 | `/api/v1/config/export` · `/config/import` | Configuration export and import (preview with `dry_run`) |
 | `/api/v1/credentials/{id}/reveal` | Show a secret (`credentials.reveal`, audited) |
-| `/api/v1/snmp-oids` · `/templates` · `/fritzbox/*` | SNMP catalogue, check templates (macros, built-in files), FRITZ!Box · `/probes` service probe catalog |
+| `/api/v1/snmp-oids` · `/templates` · `/fritzbox/*` | SNMP catalogue, check templates (macros, built-in files), FRITZ!Box · `/probes` service probe catalog (PostgreSQL, Apache, Proxmox incl. `proxmox.vm_running`, Docker stacks `docker.stack_*`) |
 | `/api/v1/ai/*` | AI Copilot diagnoses and action plans |
 | `/api/v1/health` | Liveness: the process is up |
 | `/api/v1/ready` | Readiness: database reachable, TimescaleDB loaded, schema up to date and, with a secret manager, reachable (`503` otherwise) |
