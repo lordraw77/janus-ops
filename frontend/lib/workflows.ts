@@ -250,8 +250,11 @@ function normalizeParams(action: Action, p: Record<string, unknown>): Record<str
       if (p.op === "snapshot") out.snapshot = str(p.snapshot);
       return out;
     }
-    default:
-      return { reason: String(p.reason ?? "") };
+    default: {
+      const out: Record<string, unknown> = { reason: String(p.reason ?? "") };
+      if (p.channel_id) out.channel_id = p.channel_id;
+      return out;
+    }
   }
 }
 

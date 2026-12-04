@@ -77,6 +77,8 @@ class ApprovalParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     reason: str = Field(default="", max_length=500)
+    # a Telegram channel: the request goes there with Approve / Reject buttons
+    channel_id: uuid.UUID | None = None
 
 
 class ServiceParams(BaseModel):

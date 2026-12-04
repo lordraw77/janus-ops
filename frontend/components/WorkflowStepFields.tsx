@@ -279,9 +279,25 @@ export function StepFields({
           </>
         )}
         {s.action === "approval" && (
-          <Field label="What the approver sees">
-            <TextInput value={String(s.params.reason ?? "")} maxLength={500} onChange={(e) => onParams({ reason: e.target.value })} />
-          </Field>
+          <>
+            <Field label="What the approver sees">
+              <TextInput value={String(s.params.reason ?? "")} maxLength={500} onChange={(e) => onParams({ reason: e.target.value })} />
+            </Field>
+            <Field label="Ask on Telegram" hint="The request goes to this channel with Approve and Reject buttons. Only the approvers listed on the channel can decide; it can always be decided in the console too.">
+              {channelsReadable ? (
+                <Select value={String(s.params.channel_id ?? "")} onChange={(e) => onParams({ channel_id: e.target.value })}>
+                  <option value="">Console only</option>
+                  {channels.filter((c) => c.kind === "telegram").map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}{c.enabled ? "" : " — disabled"}
+                    </option>
+                  ))}
+                </Select>
+              ) : (
+                <TextInput value={String(s.params.channel_id ?? "")} onChange={(e) => onParams({ channel_id: e.target.value })} placeholder="channel id" className="font-mono" />
+              )}
+            </Field>
+          </>
         )}
       </div>
     </div>

@@ -2,7 +2,7 @@
 
 import { BellOff, Check as CheckIcon, CircleX, EyeOff, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { AckDialog, BulkProblemsDialog, CloseProblemDialog, Flags, IgnoreBackupGuestsDialog } from "@/components/Checks";
 import { FilterBar } from "@/components/FilterBar";
@@ -16,7 +16,9 @@ import type { Downtime, Problem } from "@/lib/monitoring";
 import { type Getters, useSortedRows } from "@/lib/sort";
 
 type Tab = "open" | "history" | "downtimes";
-const POLL_MS = 15_000;
+// the list follows the monitoring by itself: a problem that opens or recovers shows within seconds
+const POLL_MS = 5_000;
+const CHANGE_NOTICE_MS = 8_000;
 
 const SEVERITY: Record<string, number> = { crit: 0, unknown: 1, warn: 2, ok: 3 };
 const PROBLEM_SORT: Getters<Problem> = {
@@ -27,6 +29,29 @@ const PROBLEM_SORT: Getters<Problem> = {
   since: (p) => p.opened_at,
   duration: (p) => (p.closed_at ? new Date(p.closed_at).getTime() - new Date(p.opened_at).getTime() : null),
 };
+
+function ChangeNotice({ change }: { change: { opened: string[]; recovered: string[] } | null }) {
+  if (!change) return null;
+  const list = (names: string[]) => names.slice(0, 3).join(", ") + (names.length > 3 ? `, +${names.length - 3} more` : "");
+  return (
+    <div role="status" className="mb-2 space-y-0.5 rounded border border-line bg-surface px-3 py-2 text-xs">
+      {change.opened.length > 0 && (
+        <p className="text-crit">
+          <span className="font-semibold">{change.opened.length} new:</span> {list(change.opened)}
+        </p>
+      )}
+      {change.recovered.length > 0 && (
+        <p className="text-ok">
+          <span className="font-semibold">{change.recovered.length} recovered:</span> {list(change.recovered)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Updated({ at }: { at: Date | null }) {
+  return at ? <p className="mb-2 text-[11px] text-fg-muted">Live · updated {at.toLocaleTimeString()}</p> : null;
+}
 
 function ProblemsTable({ status }: { status: "open" | "closed" }) {
   const { can } = useAuth();
@@ -39,6 +64,10 @@ function ProblemsTable({ status }: { status: "open" | "closed" }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState<"ack" | "close" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // what changed since the last refresh (opened, recovered): shown for a few seconds
+  const [change, setChange] = useState<{ opened: string[]; recovered: string[] } | null>(null);
+  const seen = useRef<Map<string, string> | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [q, setQ] = useState("");
   const [host, setHost] = useState("");
   const [group, setGroup] = useState("");
@@ -75,15 +104,45 @@ function ProblemsTable({ status }: { status: "open" | "closed" }) {
 
   useEffect(() => {
     let cancelled = false;
-    const load = () =>
+    let clear: ReturnType<typeof setTimeout> | undefined;
+    seen.current = null; // another tab (open/history): no comparison with the other list
+    const load = () => {
+      if (document.hidden) return; // a background tab does not poll; it refreshes when it is shown
       void api<Problem[]>(`/problems?status=${status}&limit=300`).then((r) => {
-        if (!cancelled) setState(r.ok ? { data: r.data, error: null } : { data: null, error: message(r.code) });
+        if (cancelled) return;
+        if (!r.ok) {
+          setState({ data: null, error: message(r.code) });
+          return;
+        }
+        setState({ data: r.data, error: null });
+        setUpdatedAt(new Date());
+        const now = new Map(r.data.map((p) => [p.id, `${p.node_name} · ${p.check_name}`] as const));
+        const before = seen.current;
+        seen.current = now;
+        // a row that is gone while the list is of open problems has recovered (or been closed)
+        if (before && status === "open") {
+          const opened = [...now].filter(([id]) => !before.has(id)).map(([, name]) => name);
+          const recovered = [...before].filter(([id]) => !now.has(id)).map(([, name]) => name);
+          if (opened.length || recovered.length) {
+            setChange({ opened, recovered });
+            clearTimeout(clear);
+            clear = setTimeout(() => setChange(null), CHANGE_NOTICE_MS);
+          }
+          // a selection never keeps a problem that is no longer open
+          setSelected((cur) => (cur.size && [...cur].some((id) => !now.has(id)) ? new Set([...cur].filter((id) => now.has(id))) : cur));
+        }
       });
+    };
     load();
     const timer = setInterval(load, POLL_MS);
+    document.addEventListener("visibilitychange", load);
+    window.addEventListener("focus", load);
     return () => {
       cancelled = true;
       clearInterval(timer);
+      clearTimeout(clear);
+      document.removeEventListener("visibilitychange", load);
+      window.removeEventListener("focus", load);
     };
   }, [status, version]);
 
@@ -95,10 +154,17 @@ function ProblemsTable({ status }: { status: "open" | "closed" }) {
   if (state.error) return <Alert>{state.error}</Alert>;
   if (!state.data) return <Loading />;
   if (state.data.length === 0)
-    return <p className="text-sm text-fg-muted">{status === "open" ? "No open problems." : "No problems yet."}</p>;
+    return (
+      <>
+        <ChangeNotice change={change} />
+        <p className="text-sm text-fg-muted">{status === "open" ? "No open problems." : "No problems yet."}</p>
+        <Updated at={updatedAt} />
+      </>
+    );
   const th = "py-1 pr-3 font-medium";
   return (
     <>
+      <ChangeNotice change={change} />
       <FilterBar>
         <Field label="Search">
           <TextInput placeholder="Node, check, output" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -143,6 +209,7 @@ function ProblemsTable({ status }: { status: "open" | "closed" }) {
         </Field>
       </FilterBar>
       {shown.length === 0 && <p className="mb-2 text-sm text-fg-muted">Nothing matches.</p>}
+      <Updated at={updatedAt} />
       {notice && <p className="mb-2 text-xs text-fg-secondary">{notice}</p>}
       {selectable && chosen.length > 0 && (
         <div className="mb-2 flex flex-wrap items-center gap-2 rounded border border-line bg-surface px-3 py-2 text-xs">
@@ -216,7 +283,23 @@ function ProblemsTable({ status }: { status: "open" | "closed" }) {
                   </div>
                 )}
               </td>
-              <td className="max-w-md py-2 pr-3 text-xs text-fg-secondary">{p.last_output}</td>
+              <td className="max-w-md py-2 pr-3 text-xs text-fg-secondary">
+                {p.last_output}
+                {(p.workflows ?? []).length > 0 && (
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {(p.workflows ?? []).map((w) => (
+                      <Link
+                        key={w.run_id}
+                        href="/workflows/"
+                        title={`The workflow ${w.name} was started by this problem: ${w.status.replace("_", " ")}`}
+                        className={`rounded border px-1.5 py-0.5 text-[11px] ${w.status === "failed" ? "border-crit text-crit" : w.status === "waiting_approval" ? "border-warn text-warn" : "border-line text-fg-secondary"}`}
+                      >
+                        ⚙ {w.name} · {w.status.replace("_", " ")}
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </td>
               <td className="whitespace-nowrap py-2 text-right font-mono text-[11px] text-fg-muted">
                 {status === "open"
                   ? ago(p.opened_at)

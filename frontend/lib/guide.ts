@@ -399,7 +399,7 @@ export const GUIDE: GuideSection[] = [
       },
       {
         t: "p",
-        text: "A channel is where a message goes: **e-mail** (SMTP, with or without login, STARTTLS or TLS), **Telegram**, **webhook** (JSON, with an optional HMAC signature), **Discord**, **Slack** or **ntfy**. Press **Test** to send a message; secrets such as passwords, tokens and URLs are stored encrypted and never shown again.",
+        text: "A channel is where a message goes: **e-mail** (SMTP, with or without login, STARTTLS or TLS), **Telegram**, **webhook** (JSON, with an optional HMAC signature), **Discord**, **Slack** or **ntfy**. For **Telegram**, add the numeric ids of the people who may approve workflow steps with the buttons (**Approvers**; ask @userinfobot for an id). Press **Test** to send a message; secrets such as passwords, tokens and URLs are stored encrypted and never shown again.",
       },
       shot("notifications-new-channel", "A new channel", "Choosing the kind of channel shows the fields it needs."),
       { t: "h", text: "Rules" },
@@ -469,6 +469,7 @@ export const GUIDE: GuideSection[] = [
         t: "list",
         items: [
           "**A step that changes something waits for a person** before it runs (a restart, a stop, a kill, a reboot, a snapshot, a command that is not marked read-only). The run shows “waiting for approval” and anyone with `workflow.approve` decides.",
+          "**Approve on Telegram** (off by default: set `JANUS_TELEGRAM_APPROVALS=true` on the server): an **Approval** step can name a Telegram channel. The request arrives there with **Approve** and **Reject** buttons, and the message is updated with who decided. Only the Telegram user ids listed in the channel's **Approvers** can decide; anyone else is refused (and audited). The decision is recorded as `telegram:<user>`. It works by asking Telegram for the taps every few seconds while an approval is waiting: nothing has to be reachable from the internet, but the bot must not have a webhook or be read by another program. A Telegram approver is not a console user, so the scope of nodes does not apply to them: the list of approvers is your decision. If the message cannot be sent, the approval stays pending in the console.",
           "**Run without waiting for approval** is the author's explicit choice on one step, for automatic fixes such as a restart started by an alert. The audit log records every such run (`workflow.step.unattended`) and what each changing step did (`workflow.step.executed`).",
           "**Act on the target of the alert**: a Container, Docker stack or Proxmox guest step started by an alert can take its target from the check that raised it — the VM of a `proxmox.vm_*` check, the stack of a `docker.stack_*` check, the container of a `docker_container.*` check, on the host of that check — so one workflow serves every VM or stack. It still waits for a person unless you choose to run it without waiting. If the trigger names no node, only a user who may act on every node can save it.",
           "**Quote the alert** in a notification: `{{trigger.node}}`, `{{trigger.check}}`, `{{trigger.state}}`, `{{trigger.output}}` and `{{trigger.target}}` (the vmid, stack or container) next to `{{step.output}}`.",

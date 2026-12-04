@@ -1,8 +1,14 @@
 # Changelog
 
-## Unreleased (migrations 0049, 0050)
+## 0.18.0 — 2026-12-04 (migrations 0049, 0050, 0051)
 
 **Added**
+- **Approve workflow steps on Telegram.** An Approval step can name a Telegram channel: the request goes there with
+  Approve / Reject buttons and the message shows who decided. Only the Telegram user ids in the channel's new
+  **Approvers** list can decide; a tap by anyone else is refused and audited. Decisions are audited as
+  `telegram:<user>`. The server polls `getUpdates` only while an approval waits, so nothing is exposed to the internet
+  (the bot must have no webhook). If sending fails the approval stays pending in the console. **Off by default**: set
+  `JANUS_TELEGRAM_APPROVALS=true` to turn it on; until then an approval step is decided in the console only.
 - **Alerts start workflows, with the target of the alert.** The alert trigger can be narrowed by check, **node**,
   **probe** (a name or a prefix such as `docker.`) and severity. A Container, the new **Docker stack** or a Proxmox guest
   step can take its target from the alert (`from_alert`): the VM of a `proxmox.vm_*` check, the stack or container of a

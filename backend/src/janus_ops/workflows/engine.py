@@ -28,7 +28,7 @@ from janus_ops.agents import exec as node_exec
 from janus_ops.agents.hub import AgentHub
 from janus_ops.monitoring import notify
 from janus_ops.vault import Vault
-from janus_ops.workflows import actions
+from janus_ops.workflows import actions, telegram_approvals
 from janus_ops.workflows.model import (
     alert_matches,
     bind_alert,
@@ -137,7 +137,7 @@ async def advance(
             if needs_approval(step):
                 state = await _approval_state(engine, run_id, step["id"])
                 if state is None:
-                    await _request_approval(engine, run, step)
+                    await _request_approval(engine, run, step, vault)
                     return
                 if state.status == "pending":
                     await _wait(engine, run_id, step["id"])
@@ -261,12 +261,15 @@ def _reason(step: dict[str, Any]) -> str:
     return describe(step)
 
 
-async def _request_approval(engine: AsyncEngine, run: _Run, step: dict[str, Any]) -> None:
+async def _request_approval(
+    engine: AsyncEngine, run: _Run, step: dict[str, Any], vault: Vault | None = None
+) -> None:
     async with engine.begin() as conn:
-        await conn.execute(
+        approval_id = await conn.scalar(
             text(
                 "INSERT INTO workflow_approval (run_id, step_id, reason, status)"
                 " VALUES (CAST(:r AS uuid), :s, :reason, 'pending') ON CONFLICT DO NOTHING"
+                " RETURNING id"
             ),
             {"r": run.id, "s": step["id"], "reason": _reason(step)},
         )
@@ -279,6 +282,18 @@ async def _request_approval(engine: AsyncEngine, run: _Run, step: dict[str, Any]
             payload={"run": run.id, "step": step["id"]},
         )
     await _wait(engine, run.id, step["id"])
+    channel_id = step["params"].get("channel_id") if step["action"] == "approval" else None
+    if approval_id is not None and channel_id:
+        alert = run.context.get("alert") or {}
+        await telegram_approvals.request(
+            engine,
+            vault,
+            str(approval_id),
+            str(channel_id),
+            telegram_approvals.request_text(
+                run.name, step["id"], _reason(step), alert.get("output")
+            ),
+        )
 
 
 async def _wait(engine: AsyncEngine, run_id: str, step_id: str) -> None:

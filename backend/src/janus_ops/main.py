@@ -59,6 +59,7 @@ from janus_ops.transit import build_external, build_kv
 from janus_ops.vault import Vault
 from janus_ops.workflows import actions as workflow_actions
 from janus_ops.workflows import engine as workflow_engine
+from janus_ops.workflows import telegram_approvals
 from janus_ops.workflows.router import router as workflows
 
 log = logging.getLogger(__name__)
@@ -178,9 +179,17 @@ def create_app(
             tasks.append(asyncio.create_task(app.state.trap_receiver.run()))
         elif settings.snmp_trap_port:
             log.warning("JANUS_SNMP_TRAP_PORT is set without communities or v3 users: no receiver")
+        telegram_approvals.enabled = settings.telegram_approvals
         if settings.monitoring_enabled:
             tasks.append(asyncio.create_task(app.state.check_engine.run()))
             tasks.append(asyncio.create_task(app.state.dispatcher.run()))
+            tasks.append(
+                asyncio.create_task(
+                    telegram_approvals.loop(
+                        engine, app.state.agents, app.state.workflow_jobs, app.state.vault
+                    )
+                )
+            )
             tasks.append(
                 asyncio.create_task(
                     workflow_engine.scheduler(

@@ -49,7 +49,7 @@ services:
     networks: [edge]
 
   janus-ops:
-    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.17.1}
+    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.18.0}
     restart: unless-stopped
     environment:
       <<: *janus-env
@@ -73,6 +73,8 @@ services:
       # Network watch is swept by the lan-scanner container (profile lan-watch), not by the app
       JANUS_LAN_SCAN: external
       JANUS_DB_POOL_SIZE: ${JANUS_DB_POOL_SIZE:-20}
+      # Approve workflow steps with Telegram buttons (off by default; see the CHANGELOG)
+      JANUS_TELEGRAM_APPROVALS: ${JANUS_TELEGRAM_APPROVALS:-false}
       JANUS_DB_MAX_OVERFLOW: ${JANUS_DB_MAX_OVERFLOW:-20}
       JANUS_SESSION_TTL_S: ${JANUS_SESSION_TTL_S:-28800}
       JANUS_SESSION_IDLE_S: ${JANUS_SESSION_IDLE_S:-3600}
@@ -119,7 +121,7 @@ services:
 
   # One-shot: database migrations, then the initial administrator (created only if missing)
   setup:
-    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.17.1}
+    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.18.0}
     command: ["setup"]
     restart: "no"
     environment:
@@ -222,7 +224,7 @@ services:
   # inventory node (same address) are kept; anything else is dropped and counted.
   snmp-trap:
     profiles: [snmp-traps]
-    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.17.1}
+    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.18.0}
     command: ["snmp-trap"]
     restart: unless-stopped
     environment:
@@ -253,7 +255,7 @@ services:
   # /proc/net/arp. A subnet behind a router is reported as "not on this network".
   lan-scanner:
     profiles: [lan-watch]
-    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.17.1}
+    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.18.0}
     command: ["lan-scan"]
     restart: unless-stopped
     network_mode: host

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Redo2, Undo2 } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 
@@ -45,6 +46,8 @@ type RunRow = {
   requested_by: string;
   started_at: string;
   finished_at: string | null;
+  /** the alert that started the run, when the trigger is an alert */
+  alert?: { problem_id: string; node_name: string; check_name: string; state: string; output: string } | null;
 };
 
 type RunDetail = RunRow & {
@@ -324,6 +327,18 @@ function RunPanel({ runId, definition, onChanged }: { runId: string; definition:
           </button>
         )}
       </div>
+      {run.alert && (
+        <div className="rounded border border-line bg-surface px-3 py-2 text-xs">
+          <div className="font-semibold text-fg-secondary">Started by an alert</div>
+          <div>
+            <span className="uppercase text-fg-muted">{run.alert.state}</span> {run.alert.node_name} · {run.alert.check_name}{" "}
+            <Link href="/problems/" className="text-primary hover:text-primary-hover">
+              Problems →
+            </Link>
+          </div>
+          {run.alert.output && <div className="font-mono text-[11px] text-fg-muted">{run.alert.output}</div>}
+        </div>
+      )}
       {run.error && <div className="text-xs text-crit">{run.error}</div>}
       {definition && (
         // the flow as it was drawn, each step coloured by how this run went
@@ -506,6 +521,11 @@ export function WorkflowsView() {
                       {r.status.replace("_", " ")}
                     </span>
                     <span className="text-fg-muted">{r.trigger}</span>
+                    {r.alert && (
+                      <span className="min-w-0 truncate" title={r.alert.output}>
+                        {r.alert.node_name} · {r.alert.check_name}
+                      </span>
+                    )}
                     <span className="ml-auto text-fg-muted">{new Date(r.started_at).toLocaleString()}</span>
                   </button>
                 ))}

@@ -67,6 +67,8 @@ export type Problem = {
   unreachable: boolean;
   in_downtime: boolean;
   notified: number;
+  /** the workflow runs this problem started (alert-triggered workflows), newest first */
+  workflows?: { run_id: string; workflow_id: string; name: string; status: string }[];
 };
 
 export type Downtime = {

@@ -55,7 +55,8 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel: Channel | null;
         recipients: s(f, "recipients").split(/[,\s]+/).filter(Boolean),
         username: s(f, "username") || undefined,
       };
-    else if (kind === "telegram") config = { chat_id: s(f, "chat_id") };
+    else if (kind === "telegram")
+      config = { chat_id: s(f, "chat_id"), approvers: s(f, "approvers").split(/[,\s]+/).filter(Boolean).map(Number) };
     else if (kind === "discord") config = { username: s(f, "username") || undefined };
     else if (kind === "ntfy") config = { url: s(f, "ntfy_url") || "https://ntfy.sh", topic: s(f, "topic") };
     const secret: Record<string, string> = {};
@@ -121,9 +122,14 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel: Channel | null;
           </>
         )}
         {kind === "telegram" && (
-          <Field label="Chat id" hint="Numeric id (groups are negative) or @channel">
-            <TextInput name="chat_id" required defaultValue={String(c.chat_id ?? "")} />
-          </Field>
+          <>
+            <Field label="Chat id" hint="Numeric id (groups are negative) or @channel">
+              <TextInput name="chat_id" required defaultValue={String(c.chat_id ?? "")} />
+            </Field>
+            <Field label="Approvers" hint="Telegram user ids (numbers, separated by commas) who may approve workflow steps with the buttons. Empty: nobody.">
+              <TextInput name="approvers" defaultValue={Array.isArray(c.approvers) ? c.approvers.join(", ") : ""} className="font-mono" />
+            </Field>
+          </>
         )}
         {kind === "discord" && (
           <Field label="Bot name shown in Discord">

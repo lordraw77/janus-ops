@@ -396,7 +396,8 @@ async def list_runs(workflow_id: uuid.UUID, request: Request, _: Reader) -> list
     async with request.app.state.engine.connect() as conn:
         rows = await conn.execute(
             text(
-                "SELECT id, trigger, status, error, requested_by, started_at, finished_at"
+                "SELECT id, trigger, status, error, requested_by, started_at, finished_at,"
+                " context->'alert' AS alert"
                 " FROM workflow_run WHERE workflow_id = :w ORDER BY started_at DESC LIMIT 50"
             ),
             {"w": workflow_id},
@@ -413,6 +414,8 @@ def _run(row: Any) -> dict[str, Any]:
         "requested_by": row.requested_by,
         "started_at": row.started_at,
         "finished_at": row.finished_at,
+        # the alert that started the run (an alert trigger): check, node, state, output
+        "alert": getattr(row, "alert", None),
     }
 
 
@@ -423,7 +426,7 @@ async def get_run(run_id: uuid.UUID, request: Request, _: Reader) -> dict[str, A
             await conn.execute(
                 text(
                     "SELECT id, trigger, status, error, requested_by, started_at, finished_at,"
-                    " context FROM workflow_run WHERE id = :id"
+                    " context, context->'alert' AS alert FROM workflow_run WHERE id = :id"
                 ),
                 {"id": run_id},
             )

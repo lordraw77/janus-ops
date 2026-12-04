@@ -675,6 +675,8 @@ class ProblemOut(BaseModel):
     unreachable: bool
     in_downtime: bool
     notified: int
+    # the workflow runs this problem started (an alert-triggered workflow), newest first
+    workflows: list[dict[str, Any]] = Field(default_factory=list)
 
 
 PROBLEMS = f"""
@@ -719,7 +721,35 @@ async def list_problems(
     )
     async with request.app.state.engine.connect() as conn:
         rows = await conn.execute(text(PROBLEMS + " WHERE " + where + order + " LIMIT :n"), params)
-        return [ProblemOut.model_validate(r._mapping) for r in rows]
+        out = [ProblemOut.model_validate(r._mapping) for r in rows]
+        if out:
+            runs = await conn.execute(
+                text(
+                    "SELECT r.id, r.workflow_id, w.name, r.status, r.started_at,"
+                    " r.context->>'problem_id' AS problem_id"
+                    " FROM workflow_run r JOIN workflow w ON w.id = r.workflow_id"
+                    " WHERE r.trigger = 'alert' AND r.started_at >= :since"
+                    " AND r.context->>'problem_id' = ANY(CAST(:ids AS text[]))"
+                    " ORDER BY r.started_at DESC"
+                ),
+                {
+                    "since": min(p.opened_at for p in out),
+                    "ids": [str(p.id) for p in out],
+                },
+            )
+            by_problem: dict[str, list[dict[str, Any]]] = {}
+            for r in runs:
+                by_problem.setdefault(r.problem_id, []).append(
+                    {
+                        "run_id": str(r.id),
+                        "workflow_id": str(r.workflow_id),
+                        "name": r.name,
+                        "status": r.status,
+                    }
+                )
+            for p in out:
+                p.workflows = by_problem.get(str(p.id), [])
+        return out
 
 
 class AckIn(BaseModel):
@@ -1052,6 +1082,8 @@ class EmailConfig(BaseModel):
 class TelegramConfig(BaseModel):
     model_config = {"extra": "forbid"}
     chat_id: str = Field(pattern=r"^-?\d{1,20}$|^@[A-Za-z0-9_]{5,64}$")
+    # Telegram user ids allowed to approve workflow steps with the buttons (empty = nobody)
+    approvers: list[Annotated[int, Field(gt=0)]] = Field(default_factory=list, max_length=50)
 
 
 class DiscordConfig(BaseModel):

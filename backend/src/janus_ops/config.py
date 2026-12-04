@@ -181,6 +181,11 @@ class Settings(BaseSettings):
     lan_scan: Literal["local", "external"] = "local"
 
     # --- Alerting (F3): check engine and notification dispatcher run in this process
+    telegram_approvals: bool = Field(
+        default=False,
+        description="Decide workflow approvals with Telegram buttons (polls getUpdates while an "
+        "approval waits). Off: an approval step is decided in the console only",
+    )
     monitoring_enabled: bool = Field(
         default=True, description="Run checks and send notifications (off: API only, tests)"
     )
