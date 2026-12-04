@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.18.0 — 2026-12-04 (migrations 0049, 0050, 0051)
+## 0.19.0 — 2026-12-04 (migrations 0049, 0050, 0051)
 
 **Added**
 - **Approve workflow steps on Telegram.** An Approval step can name a Telegram channel: the request goes there with
