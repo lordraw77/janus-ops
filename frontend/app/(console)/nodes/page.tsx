@@ -489,8 +489,8 @@ function Facts({ agent }: { agent: AgentDetail }) {
         </table>
       </Card>
       {(f.services?.length ?? 0) > 0 && (
-        <Card title={`Services found (${f.services?.length})`}>
-          <div className="max-h-72 space-y-3 overflow-auto">
+        <Card fill title={`Services found (${f.services?.length})`}>
+          <div className="space-y-3">
             {f.services?.map((s) => (
               <div key={s.name}>
                 <div className="text-xs font-semibold">
@@ -513,8 +513,8 @@ function Facts({ agent }: { agent: AgentDetail }) {
           </div>
         </Card>
       )}
-      <Card title={`Listening ports (${f.listening.length})`}>
-        <div className="max-h-56 overflow-auto">
+      <Card fill title={`Listening ports (${f.listening.length})`}>
+        <div>
           <table className="w-full font-mono text-xs">
             <tbody>
               {f.listening.map((l) => (

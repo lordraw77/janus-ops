@@ -54,9 +54,26 @@ export function TextInput(props: InputHTMLAttributes<HTMLInputElement>) {
   );
 }
 
-export function Card({ title, actions, children }: { title?: string; actions?: ReactNode; children: ReactNode }) {
+/**
+ * `fill`: the body takes the height the card gets from its grid row and scrolls inside it
+ * (from `lg`; below that it is a box of bounded height), so side-by-side cards line up
+ * without the longest one stretching the row.
+ */
+export function Card({
+  title,
+  actions,
+  children,
+  fill = false,
+}: {
+  title?: string;
+  actions?: ReactNode;
+  children: ReactNode;
+  fill?: boolean;
+}) {
   return (
-    <section className="rounded-lg border border-line bg-surface p-4 shadow-sm shadow-black/20">
+    <section
+      className={`rounded-lg border border-line bg-surface p-4 shadow-sm shadow-black/20 ${fill ? "flex flex-col" : ""}`}
+    >
       {(title || actions) && (
         <div className="mb-3 flex items-center justify-between gap-3">
           {title && (
@@ -65,7 +82,13 @@ export function Card({ title, actions, children }: { title?: string; actions?: R
           {actions}
         </div>
       )}
-      {children}
+      {fill ? (
+        <div className="max-h-72 min-h-40 overflow-auto lg:relative lg:max-h-none lg:flex-1 lg:overflow-visible">
+          <div className="lg:absolute lg:inset-0 lg:overflow-auto">{children}</div>
+        </div>
+      ) : (
+        children
+      )}
     </section>
   );
 }

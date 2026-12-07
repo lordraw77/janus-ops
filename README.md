@@ -9,7 +9,7 @@ Monitoring · Containers · Virtualization · SSH · Automation · AI troublesho
 
 **[Website](https://lordraw77.github.io/janus-ops/)** · **[Docker Hub](https://hub.docker.com/r/lordraw/janus-ops)** · **[Roadmap](docs/PLAN.md)**
 
-![Status](https://img.shields.io/badge/status-pre--1.0%20(0.13)-F59E0B?style=flat-square)
+![Status](https://img.shields.io/badge/status-pre--1.0%20(0.19)-F59E0B?style=flat-square)
 ![Backend](https://img.shields.io/badge/backend-FastAPI%20%C2%B7%20Python%203.12-10B981?style=flat-square)
 ![Frontend](https://img.shields.io/badge/frontend-Next.js%20%C2%B7%20TypeScript-22D3EE?style=flat-square)
 ![Agent](https://img.shields.io/badge/agent-Go%20static%20binary-818CF8?style=flat-square)
@@ -445,7 +445,7 @@ Logo, favicons, tokens, base CSS, reference components and the app-shell mockup 
 
 ## Project status & roadmap
 
-> 🚧 **Pre-1.0 (0.13.x).** Available today: the single `lordraw/janus-ops` image, LDAP
+> 🚧 **Pre-1.0 (0.19.x).** Available today: the single `lordraw/janus-ops` image, LDAP
 > sign-in, user/role/permission management, optional TOTP, break-glass account, hash-chained
 > audit log, inventory and credential vault (phase F0), **web SSH bastion** with host key
 > pinning, session recording, SFTP browser, command broadcast and snippets (phase F1),
@@ -458,7 +458,7 @@ Logo, favicons, tokens, base CSS, reference components and the app-shell mockup 
 > **Windows agent**, **AI providers with fallback routes**, **MCP tools** for the Copilot, the **Operate** chat and the
 > **archive with retention**. Release 0.13 adds **SNMP v2c traps and MIB names**, check templates built from the OID catalog,
 > **configuration export and import**, showing a credential's secret with its own permission, the Copilot knowing which
-> hypervisor a VM runs on, chosen models picked from lists, 5 and 15 minute charts and a round of UI polish.
+> hypervisor a VM runs on, chosen models picked from lists, 5 and 15 minute charts and a round of UI polish. Releases 0.14–0.19 add **RDP in the browser** (guacd), the Proxmox graphical console, **credentials by reference** (OpenBao/Vault KV), GitOps over SSH, **VM and Docker probes**, **capacity forecast**, **alerts as a workflow trigger** and **approvals on Telegram** (off by default); see the [changelog](CHANGELOG.md).
 
 | Phase | Scope |
 |---|---|
@@ -471,7 +471,7 @@ Logo, favicons, tokens, base CSS, reference components and the app-shell mockup 
 | **F6** Ansible | Dynamic inventory, playbook catalog, live runs |
 | **F7** AI Copilot | RCA on alerts, action plans with human approval |
 | **F8** In progress | Commands via agent and approved actions, GitOps with signed webhooks, SNMP v2c/v3 checks (done); visual workflows, resume after restart, GitOps web UI, private Git repositories over https with a vault token (done); Windows agent (service, metrics, PowerShell install), AI providers with fallback routes, MCP tools, Operate chat, archive and retention (done in 0.10) |
-| **F8+** | Agent PTY & auto-update (done), external secret manager (done); next: remote desktop (RDP), OIDC, SNMPv3 traps, credentials by reference (KV, read-only); SNMP v2c traps with MIB names, VM-to-hypervisor link for the Copilot, SNMP templates from the UI, short-range charts (5 and 15 minutes) and the continuous aggregates are done |
+| **F8+** | Agent PTY & auto-update (done), external secret manager (done); remote desktop (RDP) and credentials by reference (done); next: OIDC, SNMPv3 traps; SNMP v2c traps with MIB names, VM-to-hypervisor link for the Copilot, SNMP templates from the UI, short-range charts (5 and 15 minutes) and the continuous aggregates are done |
 
 Details, acceptance criteria and open decisions: [docs/PLAN.md](docs/PLAN.md).
 
