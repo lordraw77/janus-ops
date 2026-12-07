@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from janus_ops import audit
 from janus_ops.auth import mfa, sessions
 from janus_ops.auth.ldap import DirectoryBackend, DirectoryUnavailable, InvalidCredentials
+from janus_ops.auth.oidc import OidcIdentity
 from janus_ops.auth.passwords import hash_password, verify_password
 from janus_ops.auth.ratelimit import LoginRateLimiter
 from janus_ops.config import Settings
@@ -159,6 +160,55 @@ class AuthService:
             str(row.id), user.username, roles, "ldap", ip, totp_enabled=row.totp_enabled
         )
 
+    async def login_oidc(self, identity: OidcIdentity, ip: str | None) -> LoginResult:
+        """Second half of an OIDC sign-in: the provider vouched for `identity`.
+
+        The account is found by (issuer, subject), never by name: a provider that lets users pick
+        their `preferred_username` must not be able to sign them in as an LDAP or break-glass
+        account of the same name (that is `account_conflict`).
+        """
+        async with self._engine.connect() as conn:
+            roles = await roles_for_groups(conn, identity.groups)
+        if not roles:
+            raise await self._fail(identity.username, ip, "no_role", 403, count=False)
+        try:
+            async with self._engine.begin() as conn:
+                row = (
+                    await conn.execute(
+                        text(
+                            "INSERT INTO app_user (username, oidc_issuer, oidc_subject,"
+                            " display_name, email, oidc_roles)"
+                            " VALUES (:u, :iss, :sub, :name, :mail, :roles)"
+                            " ON CONFLICT (oidc_issuer, oidc_subject)"
+                            " WHERE oidc_subject IS NOT NULL DO UPDATE SET"
+                            " username = EXCLUDED.username, display_name = EXCLUDED.display_name,"
+                            " email = EXCLUDED.email, oidc_roles = EXCLUDED.oidc_roles"
+                            " RETURNING id, is_active, totp_enabled"
+                        ),
+                        {
+                            "u": identity.username,
+                            "iss": identity.issuer,
+                            "sub": identity.subject,
+                            "name": identity.display_name,
+                            "mail": identity.email,
+                            "roles": roles,
+                        },
+                    )
+                ).one()
+        except IntegrityError:
+            row = None  # the name belongs to another account (LDAP, break-glass, other subject)
+        if row is None:
+            raise await self._fail(identity.username, ip, "account_conflict", 403, count=False)
+        if not row.is_active:
+            raise await self._fail(identity.username, ip, "account_disabled", 403, count=False)
+        return await self._open_session(
+            str(row.id), identity.username, roles, "oidc", ip, totp_enabled=row.totp_enabled
+        )
+
+    async def oidc_failed(self, code: str, ip: str | None) -> None:
+        """Audit a sign-in the provider part refused (no user is known yet)."""
+        await self._fail("(oidc)", ip, code, 401, count=False)
+
     async def change_password(
         self, user_id: str, username: str, method: str, current: str, new: str
     ) -> None:
@@ -179,6 +229,8 @@ class AuthService:
                     {"h": hash_password(new), "i": user_id},
                 )
             return
+        if method == "oidc":
+            raise LoginError("password_managed_externally", 409)
         if self._directory is None or self._admin is None:
             raise LoginError("directory_read_only", 409)
         try:

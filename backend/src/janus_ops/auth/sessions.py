@@ -82,7 +82,8 @@ async def lookup(
         await conn.execute(
             text(
                 "SELECT s.id, s.user_id, s.roles, s.stage, s.mfa_failures, s.expires_at,"
-                " s.last_seen_at, u.username, u.display_name, u.is_breakglass, u.totp_enabled"
+                " s.last_seen_at, u.username, u.display_name, u.is_breakglass, u.totp_enabled,"
+                " u.oidc_subject IS NOT NULL AS is_oidc"
                 " FROM user_session s JOIN app_user u ON u.id = s.user_id"
                 " WHERE s.token_hash = :h AND s.stage = :stage AND s.revoked_at IS NULL"
                 " AND s.expires_at > now() AND u.is_active"
@@ -111,7 +112,7 @@ async def lookup(
         roles=roles,
         permissions=await permissions_for(conn, roles),
         scope=await scope_for(conn, roles),
-        method="breakglass" if row.is_breakglass else "ldap",
+        method="breakglass" if row.is_breakglass else "oidc" if row.is_oidc else "ldap",
         stage=row.stage,
         totp_enabled=row.totp_enabled,
         mfa_failures=row.mfa_failures,

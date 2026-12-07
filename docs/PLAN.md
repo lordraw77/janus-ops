@@ -879,7 +879,8 @@ What is **not** done is listed here once, with the reason, and moves to the back
 | Shell as another user on a real agent installed as root | Verified in Go with a real switch to `nobody`, not through the browser and the web terminal | a release with a rebuilt, signed agent |
 | PTY: terminal for agents without the SSH capability in the file browser | Small, but not asked for yet | — |
 | Cloud-init merge on a real VM; PBS; Ansible run on a real host; Copilot quality evaluation | See §5.5, §5.6, §5.9, §5.10 and §5.12 | environments, a set of cases |
-| OIDC, NTLM proxy | Outside the F8+ row as built | a decision |
+| OIDC | **Done** (migration `0052`): authorization code + PKCE, id_token verified against the JWKS, groups → roles, accounts by (issuer, subject), SSO users in Users & roles. Tested against a fake provider with real RSA/EC signatures (`test_oidc_unit.py`, `test_oidc_integration.py` on a real database), **not against a real provider** | a real provider (Keycloak, Authentik, Entra ID) |
+| NTLM proxy | Outside the F8+ row as built | a decision |
 
 Releasing it: version bump (done: 0.17.0, 0.17.1, 0.19.0), rebuild and sign the agent (the key stays off this host, `docs/AGENT_RELEASE.md`), commit
 the signatures, `make release`. The new agents announce `pty_user`; older agents keep working and are refused only when a shell

@@ -258,13 +258,21 @@ export default function AccountPage() {
             {user.permissions.length ? user.permissions.join(", ") : "—"}
           </dd>
           <dt className="text-fg-muted">Sign-in</dt>
-          <dd>{user.method === "breakglass" ? "Local break-glass account" : "LDAP directory"}</dd>
+          <dd>
+            {user.method === "breakglass"
+              ? "Local break-glass account"
+              : user.method === "oidc"
+                ? "Single sign-on (OpenID Connect)"
+                : "LDAP directory"}
+          </dd>
         </dl>
         <p className="mt-3 text-[11px] text-fg-muted">
-          Roles come from your LDAP groups and are read at sign-in.
+          {user.method === "oidc"
+            ? "Roles come from the groups your identity provider sends and are read at sign-in."
+            : "Roles come from your LDAP groups and are read at sign-in."}
         </p>
       </Card>
-      <PasswordCard />
+      {user.method !== "oidc" && <PasswordCard />}
       <TotpCard />
     </div>
   );

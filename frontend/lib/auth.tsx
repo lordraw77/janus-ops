@@ -47,7 +47,7 @@ export type SessionUser = {
   display_name: string | null;
   roles: string[];
   permissions: Permission[];
-  method: "ldap" | "breakglass";
+  method: "ldap" | "breakglass" | "oidc";
   totp_enabled: boolean;
 };
 

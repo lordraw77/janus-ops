@@ -85,6 +85,29 @@ Users sign in with **username and password from the LDAP directory** (lldap, in 
 manage everything from **Users & roles** in the UI: create users, set passwords, assign roles,
 disable access, reset two-factor authentication, delete.
 
+**Single sign-on with OpenID Connect** can sit next to LDAP (Keycloak, Authentik, Entra ID, Okta, Google…).
+Register a confidential client at the provider with the redirect URL
+`https://<console>/api/v1/auth/oidc/callback`, then set in `deploy/.env`:
+
+```bash
+JANUS_OIDC_ISSUER=https://idp.example.com/realms/ops      # its /.well-known/openid-configuration is used
+JANUS_OIDC_CLIENT_ID=janus-ops
+JANUS_OIDC_CLIENT_SECRET=...                              # empty = public client (PKCE only)
+JANUS_OIDC_REDIRECT_URL=https://janus.example.com/api/v1/auth/oidc/callback
+JANUS_OIDC_SCOPES="openid profile email"                  # add `groups` if your provider needs it
+JANUS_OIDC_GROUPS_CLAIM=groups                            # group names, matched to the roles' LDAP group
+JANUS_OIDC_USERNAME_CLAIM=preferred_username
+JANUS_OIDC_LABEL="Company SSO"                            # the button on the sign-in page
+```
+
+The provider must send the user's groups in the id_token or from userinfo; a group named like a role's group
+(`janus-admins`, `janus-operators`, …; Keycloak's `/path` prefix is ignored) gives that role, read at each sign-in.
+Authorization code flow with PKCE (S256), state and nonce; the id_token is checked against the provider's keys
+(asymmetric algorithms only), issuer, audience and expiry. Accounts are tied to the provider's subject, never to the
+name: a provider user whose name belongs to an LDAP or break-glass account is refused (`account_conflict`). Janus-Ops
+TOTP, when a user enabled it, is still asked after SSO. Users & roles lists them as **SSO**: they can be disabled and
+their 2FA reset; name, e-mail and roles stay with the provider. Signing out ends the Janus-Ops session only.
+
 Each **role** is mapped to an LDAP group and has a set of **permissions**; users with several roles
 get the union. The built-in roles:
 
@@ -411,7 +434,7 @@ Implementation plan, ADRs and roadmap: [docs/PLAN.md](docs/PLAN.md)
 |---|---|
 | Backend | Python 3.12+, FastAPI, SQLAlchemy 2.0 (async), Alembic |
 | Data | PostgreSQL 16 + TimescaleDB (Community Edition), Redis |
-| Identity | LDAP directory as a Docker sidecar (users & groups → roles), TOTP, local break-glass admin |
+| Identity | LDAP directory as a Docker sidecar (users & groups → roles), optional OIDC single sign-on, TOTP, local break-glass admin |
 | Workers | Async task queue + scheduler (see ADR in [docs/PLAN.md](docs/PLAN.md)) |
 | Integrations | AsyncSSH, aiodocker / Docker Engine API, Proxmox VE REST API, pysnmp, ansible-runner |
 | Frontend | Next.js (App Router, static export served by the API), TypeScript, Tailwind CSS v4; later shadcn/ui, TanStack Query, Zustand, ECharts, Monaco, xterm.js, React Flow |
@@ -471,7 +494,7 @@ Logo, favicons, tokens, base CSS, reference components and the app-shell mockup 
 | **F6** Ansible | Dynamic inventory, playbook catalog, live runs |
 | **F7** AI Copilot | RCA on alerts, action plans with human approval |
 | **F8** In progress | Commands via agent and approved actions, GitOps with signed webhooks, SNMP v2c/v3 checks (done); visual workflows, resume after restart, GitOps web UI, private Git repositories over https with a vault token (done); Windows agent (service, metrics, PowerShell install), AI providers with fallback routes, MCP tools, Operate chat, archive and retention (done in 0.10) |
-| **F8+** | Agent PTY & auto-update (done), external secret manager (done); remote desktop (RDP) and credentials by reference (done); next: OIDC, SNMPv3 traps; SNMP v2c traps with MIB names, VM-to-hypervisor link for the Copilot, SNMP templates from the UI, short-range charts (5 and 15 minutes) and the continuous aggregates are done |
+| **F8+** | Agent PTY & auto-update (done), external secret manager (done); remote desktop (RDP), credentials by reference, SNMPv3 traps and trap forwarding, **OIDC single sign-on** (done); SNMP v2c traps with MIB names, VM-to-hypervisor link for the Copilot, SNMP templates from the UI, short-range charts (5 and 15 minutes) and the continuous aggregates are done |
 
 Details, acceptance criteria and open decisions: [docs/PLAN.md](docs/PLAN.md).
 

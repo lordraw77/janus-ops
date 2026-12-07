@@ -3,6 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -195,6 +196,34 @@ class Settings(BaseSettings):
     session_idle_s: int = Field(default=3600, ge=60, le=86400)
     cookie_secure: bool = Field(default=True, description="Send the session cookie over HTTPS only")
 
+    # --- OpenID Connect sign-in (authorization code + PKCE). oidc_issuer unset = off
+    oidc_issuer: str | None = Field(
+        default=None,
+        max_length=2048,
+        description="Issuer URL; its /.well-known/openid-configuration is read at sign-in",
+    )
+    oidc_client_id: str | None = Field(default=None, max_length=256)
+    oidc_client_secret: SecretStr | None = Field(
+        default=None, description="Unset = public client (PKCE only)"
+    )
+    oidc_redirect_url: str | None = Field(
+        default=None,
+        max_length=2048,
+        description="https://<console>/api/v1/auth/oidc/callback, registered at the provider",
+    )
+    oidc_scopes: str = Field(
+        default="openid profile email",
+        pattern=r"^[A-Za-z0-9_:./ -]{6,512}$",
+        description="Add `groups` for providers that send the groups claim only with that scope",
+    )
+    oidc_username_claim: str = Field(
+        default="preferred_username", pattern=r"^[A-Za-z0-9_:./-]{1,64}$"
+    )
+    oidc_groups_claim: str = Field(default="groups", pattern=r"^[A-Za-z0-9_:./-]{1,64}$")
+    oidc_label: str = Field(default="Single sign-on", min_length=1, max_length=64)
+    oidc_ca_file: Path | None = Field(default=None, description="CA bundle for the provider")
+    oidc_timeout_s: float = Field(default=10.0, gt=0, le=60)
+
     # --- Master key in an external secret manager (FR-86, ADR-011). local = JANUS_SECRET_KEY.
     secret_backend: Literal["local", "openbao-transit", "openbao-kv"] = "local"  # noqa: S105
     bao_addr: str | None = Field(default=None, description="https:// URL of OpenBao / Vault")
@@ -250,6 +279,24 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _oidc_complete(self) -> "Settings":
+        if self.oidc_issuer is None:
+            return self
+        missing = [
+            name
+            for name, value in (
+                ("JANUS_OIDC_CLIENT_ID", self.oidc_client_id),
+                ("JANUS_OIDC_REDIRECT_URL", self.oidc_redirect_url),
+            )
+            if not value
+        ]
+        if missing:
+            raise ValueError(f"OIDC enabled but missing: {', '.join(missing)}")
+        if "openid" not in self.oidc_scopes.split():
+            raise ValueError("JANUS_OIDC_SCOPES must contain openid")
+        return self
+
+    @model_validator(mode="after")
     def _secret_backend_complete(self) -> "Settings":
         if self.secret_backend == "local":  # noqa: S105
             return self
@@ -300,6 +347,10 @@ class Settings(BaseSettings):
         return [Path(p.strip()) for p in self.ansible_mount_roots.split(",") if p.strip()]
 
     @property
+    def oidc_enabled(self) -> bool:
+        return self.oidc_issuer is not None
+
+    @property
     def directory_managed(self) -> bool:
         return self.lldap_http_url is not None
 
@@ -332,6 +383,32 @@ class Settings(BaseSettings):
             raise ValueError("must start with https://")
         return value.rstrip("/")
 
+    @field_validator("oidc_issuer", "oidc_redirect_url", "oidc_client_id", mode="before")
+    @classmethod
+    def _oidc_empty_is_unset(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("oidc_client_secret", mode="before")
+    @classmethod
+    def _oidc_secret_empty_is_unset(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("oidc_issuer", "oidc_redirect_url")
+    @classmethod
+    def _oidc_url_https(cls, value: str | None) -> str | None:
+        """https only; plain http is accepted for a provider on the same host (tests, dev)."""
+        if value is None:
+            return None
+        parts = urlsplit(value)
+        local = parts.scheme == "http" and parts.hostname in ("localhost", "127.0.0.1")
+        if (
+            not (parts.scheme == "https" or local)
+            or not parts.hostname
+            or any(c in value for c in "?# ")
+        ):
+            raise ValueError("must be an https:// URL without query or fragment")
+        return value.rstrip("/")
+
     @field_validator("pve_images_path")
     @classmethod
     def _pve_images_path_absolute(cls, value: str | None) -> str | None:
@@ -358,6 +435,7 @@ class Settings(BaseSettings):
         "agent_dir",
         "agent_ca_file",
         "bao_ca_file",
+        "oidc_ca_file",
         mode="before",
     )
     @classmethod

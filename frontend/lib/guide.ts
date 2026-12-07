@@ -622,6 +622,7 @@ export const GUIDE: GuideSection[] = [
           "Create **custom roles**; the LDAP group is created for you. A role can see **all hosts** or only those matching rules on environment, tag, group, capability or specific hosts.",
           "Permission changes apply at once, also to people already signed in. Only administrators can grant the admin role, and nobody can delete, disable or demote themselves.",
           "Sessions last 8 hours and end after 1 hour without activity. After 5 wrong passwords a user is locked for 15 minutes.",
+          "**Single sign-on** (OpenID Connect, when the administrator configured it): people marked **SSO** sign in through the company identity provider. Their name, e-mail and roles come from the provider's groups, read at each sign-in, and are not edited here; you can **disable** them (they are signed out at once, whatever the provider says) or reset their 2FA. A provider user whose name already belongs to an LDAP account is refused.",
         ],
       },
       {

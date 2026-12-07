@@ -1,16 +1,19 @@
 """/api/v1/auth: sign-in (password, then optional TOTP), sign-out, profile, TOTP self-service."""
 
+import html
 from datetime import datetime
 from typing import Annotated
+from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Request, Response, status
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from janus_ops import audit
-from janus_ops.auth import mfa, sessions
+from janus_ops.auth import mfa, oidc, sessions
 from janus_ops.auth.deps import current_session, pending_mfa_session
+from janus_ops.auth.oidc import OidcClient
 from janus_ops.auth.service import AuthService, LoginError, LoginResult
 from janus_ops.auth.sessions import Session
 
@@ -150,6 +153,138 @@ async def me(session: Annotated[Session, Depends(current_session)]) -> SessionOu
         ),
         expires_at=session.expires_at,
     )
+
+
+# ---------------------------------------------------------------- OpenID Connect
+OIDC_COOKIE = "janus_oidc"
+OIDC_COOKIE_PATH = "/api/v1/auth/oidc"
+OIDC_FLOW_TTL_S = 600
+
+
+class OidcInfo(BaseModel):
+    enabled: bool
+    label: str | None
+
+
+def _oidc(request: Request) -> OidcClient | None:
+    client: OidcClient | None = getattr(request.app.state, "oidc", None)
+    return client
+
+
+def _bounce(target: str) -> HTMLResponse:
+    """A page that moves the browser to `target` from our own origin.
+
+    The callback is reached from the provider's site: a redirect would carry that cross-site
+    context, and the browser would hold back the SameSite=Strict session cookie on the first
+    request to the console. A navigation started by this page is same-site.
+    """
+    safe = html.escape(target, quote=True)
+    body = (
+        "<!doctype html><html><head><meta charset='utf-8'>"
+        f"<meta http-equiv='refresh' content='0;url={safe}'><title>Janus-Ops</title></head>"
+        f"<body><a href='{safe}'>Continue</a></body></html>"
+    )
+    return HTMLResponse(
+        body, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+    )
+
+
+def _drop_flow_cookie(request: Request, response: Response) -> None:
+    response.delete_cookie(
+        OIDC_COOKIE,
+        path=OIDC_COOKIE_PATH,
+        secure=request.app.state.settings.cookie_secure,
+        httponly=True,
+        samesite="lax",
+    )
+
+
+def _sso_error(request: Request, code: str) -> HTMLResponse:
+    response = _bounce(f"/login?{urlencode({'sso_error': code})}")
+    _drop_flow_cookie(request, response)
+    return response
+
+
+@router.get("/oidc", response_model=OidcInfo)
+async def oidc_info(request: Request) -> OidcInfo:
+    """Whether the sign-in page offers single sign-on, and the button's label."""
+    client = _oidc(request)
+    return OidcInfo(enabled=client is not None, label=client.label if client else None)
+
+
+@router.get("/oidc/start", responses={302: {}, 404: {}})
+async def oidc_start(request: Request) -> Response:
+    """Send the browser to the provider, bound to it by a short-lived cookie."""
+    client = _oidc(request)
+    if client is None:
+        return JSONResponse({"detail": "not_found"}, status_code=404)
+    flow = oidc.new_flow()
+    try:
+        url = await client.authorization_url(flow)
+    except oidc.OidcError as err:
+        return _sso_error(request, err.code)
+    response = RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store"})
+    response.set_cookie(
+        OIDC_COOKIE,
+        flow.binding,
+        max_age=OIDC_FLOW_TTL_S,
+        httponly=True,
+        secure=request.app.state.settings.cookie_secure,
+        samesite="lax",  # must come back on the provider's top-level redirect
+        path=OIDC_COOKIE_PATH,
+    )
+    return response
+
+
+@router.get("/oidc/callback", response_class=HTMLResponse)
+async def oidc_callback(
+    request: Request,
+    code: Annotated[str | None, Query(max_length=4096)] = None,
+    state: Annotated[str | None, Query(max_length=512)] = None,
+    error: Annotated[str | None, Query(max_length=256)] = None,
+) -> Response:
+    """The provider's redirect: check the binding, exchange the code, open a session."""
+    client = _oidc(request)
+    if client is None:
+        return JSONResponse({"detail": "not_found"}, status_code=404)
+    service = _service(request)
+    ip = _client_ip(request)
+    binding = request.cookies.get(OIDC_COOKIE)
+    if error is not None:
+        reason = "oidc_denied"
+    elif not binding:
+        reason = "oidc_flow_expired"
+    elif not state or not oidc.state_matches(oidc.flow_from(binding), state):
+        reason = "oidc_state_mismatch"
+    elif not code:
+        reason = "oidc_token_failed"
+    else:
+        reason = ""
+    if reason:
+        await service.oidc_failed(reason, ip)
+        return _sso_error(request, reason)
+    assert binding is not None and code is not None  # noqa: S101 - narrowed above
+    try:
+        identity = await client.complete(oidc.flow_from(binding), code)
+    except oidc.OidcError as err:
+        await service.oidc_failed(err.code, ip)
+        return _sso_error(request, err.code)
+    try:
+        result = await service.login_oidc(identity, ip)
+    except LoginError as err:
+        return _sso_error(request, err.code)  # audited by the service
+    response = _bounce("/login?step=totp" if result.mfa_required else "/")
+    _drop_flow_cookie(request, response)
+    response.set_cookie(
+        sessions.COOKIE_NAME,
+        result.token,
+        max_age=result.ttl_s,
+        httponly=True,
+        secure=request.app.state.settings.cookie_secure,
+        samesite="strict",
+        path="/",
+    )
+    return response
 
 
 # ---------------------------------------------------------------- TOTP self-service

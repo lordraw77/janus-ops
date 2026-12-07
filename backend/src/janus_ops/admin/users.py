@@ -27,7 +27,7 @@ class UserOut(BaseModel):
     display_name: str
     email: str
     roles: list[str]
-    source: str  # directory | breakglass | external
+    source: str  # directory | breakglass | oidc | external
     created_at: datetime | None
     last_login_at: datetime | None
     disabled: bool
@@ -69,7 +69,8 @@ async def _local_state(request: Request) -> dict[str, Any]:
         rows = await conn.execute(
             text(
                 "SELECT username, display_name, email, is_breakglass, is_active,"
-                " totp_enabled, created_at, last_login_at FROM app_user"
+                " totp_enabled, created_at, last_login_at, oidc_roles,"
+                " oidc_subject IS NOT NULL AS is_oidc FROM app_user"
             )
         )
         return {r.username.lower(): r for r in rows}
@@ -102,14 +103,15 @@ async def list_users(request: Request, _: Reader) -> UserList:
                 )
             )
     for name, row in local.items():
-        if row.is_breakglass or admin is None:
+        if row.is_breakglass or row.is_oidc or admin is None:
+            source = "breakglass" if row.is_breakglass else "oidc" if row.is_oidc else "external"
             out.append(
                 UserOut(
                     id=name,
                     display_name=row.display_name or "",
                     email=row.email or "",
-                    roles=[ADMIN_ROLE] if row.is_breakglass else [],
-                    source="breakglass" if row.is_breakglass else "external",
+                    roles=([ADMIN_ROLE] if row.is_breakglass else sorted(row.oidc_roles or [])),
+                    source=source,
                     created_at=row.created_at,
                     last_login_at=row.last_login_at,
                     disabled=not row.is_active,
@@ -137,6 +139,42 @@ async def _current_roles(request: Request, user_id: str, roles: list[Role]) -> l
     if user is None:
         raise HTTPException(404, "not_found")
     return [r.name for r in roles if r.ldap_group.lower() in user.groups]
+
+
+async def _oidc_user(request: Request, user_id: str) -> Any:
+    """The app_user row of a user who signs in through OIDC, or None."""
+    async with request.app.state.engine.connect() as conn:
+        return (
+            await conn.execute(
+                text(
+                    "SELECT id, oidc_roles FROM app_user"
+                    " WHERE oidc_subject IS NOT NULL AND lower(username) = :u"
+                ),
+                {"u": user_id.lower()},
+            )
+        ).first()
+
+
+async def _update_oidc_user(
+    request: Request, session: Session, user_id: str, row: Any, body: "UserUpdate"
+) -> Response:
+    """Name, e-mail and roles belong to the provider: only access can be switched here."""
+    if body.display_name is not None or body.email is not None or body.roles is not None:
+        raise HTTPException(409, "managed_by_provider")
+    if body.disabled is None:
+        return Response(status_code=204)
+    _guard_admin(session, ADMIN_ROLE in (row.oidc_roles or []))
+    if user_id.lower() == session.username.lower() and body.disabled:
+        raise HTTPException(409, "cannot_disable_self")
+    async with request.app.state.engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE app_user SET is_active = :a WHERE id = :id"),
+            {"a": not body.disabled, "id": row.id},
+        )
+        if body.disabled:
+            await sessions.revoke_user(conn, str(row.id))
+    await record(request, session, "users.updated", "user", user_id, {"disabled": body.disabled})
+    return Response(status_code=204)
 
 
 async def _app_user_id(request: Request, user_id: str) -> str | None:
@@ -167,6 +205,9 @@ async def create_user(body: UserCreate, request: Request, session: Manager) -> R
 async def update_user(
     user_id: str, body: UserUpdate, request: Request, session: Manager
 ) -> Response:
+    oidc_row = await _oidc_user(request, user_id)
+    if oidc_row is not None:
+        return await _update_oidc_user(request, session, user_id, oidc_row, body)
     admin = request.app.state.directory_admin
     if admin is None and (
         body.display_name is not None or body.email is not None or body.roles is not None
@@ -251,8 +292,9 @@ async def reset_totp(user_id: str, request: Request, session: Manager) -> Respon
         row = (
             await conn.execute(
                 text(
-                    "SELECT id, is_breakglass FROM app_user WHERE ldap_dn = :dn"
-                    " OR (is_breakglass AND lower(username) = :u)"
+                    "SELECT id, is_breakglass, oidc_subject IS NOT NULL AS is_oidc, oidc_roles"
+                    " FROM app_user WHERE ldap_dn = :dn"
+                    " OR ((is_breakglass OR oidc_subject IS NOT NULL) AND lower(username) = :u)"
                 ),
                 {"dn": request.app.state.settings.user_dn(user_id), "u": user_id.lower()},
             )
@@ -261,6 +303,8 @@ async def reset_totp(user_id: str, request: Request, session: Manager) -> Respon
         raise HTTPException(404, "not_found")
     if row.is_breakglass:
         _guard_admin(session, True)
+    elif row.is_oidc:
+        _guard_admin(session, ADMIN_ROLE in (row.oidc_roles or []))
     elif request.app.state.directory_admin is not None:
         try:
             current = await _current_roles(request, user_id, await _roles(request))

@@ -16,7 +16,7 @@ type User = {
   display_name: string;
   email: string;
   roles: string[];
-  source: "directory" | "breakglass" | "external";
+  source: "directory" | "breakglass" | "oidc" | "external";
   created_at: string | null;
   last_login_at: string | null;
   disabled: boolean;
@@ -201,6 +201,11 @@ function UsersTab({ roleList }: { roleList: RoleList }) {
                     <div className="font-mono text-[11px] text-fg-muted">
                       {u.id}
                       {u.email ? ` · ${u.email}` : ""}
+                      {u.source === "oidc" && (
+                        <span className="ml-1.5 rounded border border-line px-1 font-sans text-[10px] text-fg-secondary">
+                          SSO
+                        </span>
+                      )}
                     </div>
                   </td>
                   <td className="py-2 pr-3">
@@ -256,6 +261,40 @@ function UsersTab({ roleList }: { roleList: RoleList }) {
                             }
                           >
                             <Trash2 className="h-3 w-3" aria-hidden />
+                          </Button>
+                        )}
+                      </div>
+                    ) : canManage && u.source === "oidc" && (isAdmin || !u.roles.includes("admin")) ? (
+                      <div className="flex justify-end gap-1">
+                        {u.totp_enabled && (
+                          <Button
+                            onClick={() =>
+                              open({
+                                kind: "confirm",
+                                title: `Reset 2FA for ${u.id}?`,
+                                body: "The user signs in through single sign-on only and can set up 2FA again.",
+                                run: () => call(`/users/${u.id}/totp`, "DELETE"),
+                              })
+                            }
+                          >
+                            Reset 2FA
+                          </Button>
+                        )}
+                        {u.id !== me.username && (
+                          <Button
+                            variant={u.disabled ? "secondary" : "danger"}
+                            onClick={() =>
+                              open({
+                                kind: "confirm",
+                                title: `${u.disabled ? "Enable" : "Disable"} ${u.id}?`,
+                                body: u.disabled
+                                  ? "The user can sign in again through single sign-on."
+                                  : "The user is signed out and cannot sign in, even if the identity provider still accepts them. Name, e-mail and roles come from the provider.",
+                                run: () => call(`/users/${u.id}`, "PATCH", { disabled: !u.disabled }),
+                              })
+                            }
+                          >
+                            {u.disabled ? "Enable" : "Disable"}
                           </Button>
                         )}
                       </div>

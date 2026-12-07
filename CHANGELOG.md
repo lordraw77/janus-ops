@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased (migration 0052)
+
+**Added**
+- **Single sign-on with OpenID Connect**, next to LDAP and the break-glass account (off unless `JANUS_OIDC_ISSUER` is
+  set). The sign-in page shows a button (`JANUS_OIDC_LABEL`). Authorization code flow with PKCE (S256), state and nonce,
+  bound to the browser by a short-lived cookie, so no server-side state; the id_token is verified against the
+  provider's JWKS (asymmetric algorithms only, never `none` or HS*), issuer, audience/`azp`, expiry and nonce. Missing
+  claims are read from userinfo (same `sub`). Groups from `JANUS_OIDC_GROUPS_CLAIM` map to roles through the roles'
+  group names, read at each sign-in. Accounts are tied to (issuer, subject); a provider user whose name belongs to an
+  LDAP or break-glass account is refused (`account_conflict`). Janus-Ops TOTP is still asked when the user enabled it.
+  Users & roles lists them as **SSO** (disable, reset 2FA; name, e-mail and roles stay with the provider); their
+  password cannot be changed here. Sign-ins and failures are audited with `method: oidc`.
+
 ## 0.19.0 — 2026-12-04 (migrations 0049, 0050, 0051)
 
 **Added**

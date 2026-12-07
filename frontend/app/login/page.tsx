@@ -1,6 +1,6 @@
 "use client";
 
-import { KeyRound, LogIn } from "lucide-react";
+import { KeyRound, LogIn, ShieldCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useState } from "react";
 
@@ -21,6 +21,19 @@ export default function LoginPage() {
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sso, setSso] = useState<{ enabled: boolean; label: string | null } | null>(null);
+
+  // Back from single sign-on: an error to show, or the TOTP step of an SSO sign-in
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("sso_error") || params.has("step")) window.history.replaceState(null, "", "/login");
+    api<{ enabled: boolean; label: string | null }>("/auth/oidc").then((r) => {
+      const ssoError = params.get("sso_error");
+      if (ssoError) setError(message(ssoError));
+      if (params.get("step") === "totp") setStep("totp");
+      if (r.ok) setSso(r.data);
+    });
+  }, []);
 
   // Already signed in: go straight to the console
   useEffect(() => {
@@ -118,6 +131,23 @@ export default function LoginPage() {
               <LogIn className="h-4 w-4" aria-hidden />
               {busy ? "Signing in…" : "Sign in"}
             </button>
+            {sso?.enabled && (
+              <>
+                <div className="flex items-center gap-3 text-[10px] uppercase tracking-wider text-fg-muted">
+                  <span className="h-px flex-1 bg-line" />
+                  or
+                  <span className="h-px flex-1 bg-line" />
+                </div>
+                {/* A full page navigation: the provider's sign-in page is on another site */}
+                <a
+                  href="/api/v1/auth/oidc/start"
+                  className="flex w-full items-center justify-center gap-2 rounded-md border border-line px-3 py-2 text-sm font-semibold transition-colors hover:border-line-strong hover:bg-canvas"
+                >
+                  <ShieldCheck className="h-4 w-4" aria-hidden />
+                  {sso.label ?? "Single sign-on"}
+                </a>
+              </>
+            )}
           </form>
         ) : (
           <form onSubmit={submitCode} className="space-y-4" noValidate>

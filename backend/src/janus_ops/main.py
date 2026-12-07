@@ -21,6 +21,7 @@ from janus_ops.ai.router import router as ai_copilot
 from janus_ops.ansible.router import router as ansible
 from janus_ops.archive import router as archive_router
 from janus_ops.auth.ldap import DirectoryBackend, LdapDirectory
+from janus_ops.auth.oidc import OidcClient
 from janus_ops.auth.router import router as auth_router
 from janus_ops.auth.service import AuthService
 from janus_ops.config import Settings, get_settings
@@ -114,6 +115,7 @@ def create_app(
         app.state.directory_admin = LldapAdmin(settings) if settings.directory_managed else None
         app.state.auth._admin = app.state.directory_admin
         app.state.vault = Vault(app.state.auth.box, build_kv(settings), build_external(settings))
+        app.state.oidc = OidcClient(settings) if settings.oidc_enabled else None
         app.state.terminals = terminal.TerminalCounter()
         app.state.sftp = sftp.SftpPool(engine, app.state.vault, settings)
         app.state.agents = AgentHub()
@@ -216,6 +218,8 @@ def create_app(
             app.state.docker.close_all()
             await app.state.proxmox.close_all()
             await app.state.agents.close_all()
+            if app.state.oidc is not None:
+                await app.state.oidc.close()
             await engine.dispose()
 
     app = FastAPI(
