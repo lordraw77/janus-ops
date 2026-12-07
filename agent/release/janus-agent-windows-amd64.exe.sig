@@ -1,6 +1,6 @@
 {
-  "version": "0.17.1",
+  "version": "0.19.0",
   "arch": "windows-amd64",
-  "sha256": "60433155bca7c5a07759417c6369482d9fc65adfbdcd2c85a95edf8cfba60cf1",
-  "signature": "hVo7kxXu1wRaOLDE45TNV5XYRj1CK81PUqiqm1acDOHqS5qze3K7yhqIzH6AsONWj0pSJm87g1635Pk6z835CQ=="
+  "sha256": "ff3b1b7519d76ea6000f300f2b422a31aa5ed67f1e2d4953f06df618d988bd2d",
+  "signature": "xbNXOXvCFIbcuRY65yAT9AO05reQkR09OPlxocxgjFw4xdLdsIqDiCswOcgQUb4dGE33eMq8PcWqf0r7pzboBg=="
 }
