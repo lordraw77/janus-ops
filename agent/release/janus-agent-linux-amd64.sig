@@ -1,6 +1,6 @@
 {
-  "version": "0.19.0",
+  "version": "0.20.0",
   "arch": "amd64",
-  "sha256": "ea29dc23998b83abd82a09f81edf1e4eef481572fd89963e1abbf39a6dfe91e3",
-  "signature": "zO/T+tOBScZwuRB9adhNQXLjqYFcA/9UpIopppxRptV8iUagLgg30C0KSo8KUnsU2Aua6QNfn6K1l6eohtlVCQ=="
+  "sha256": "cc040af37de526e14801b3c73c8208024f5bc91618d67e349ea4ab928857ae04",
+  "signature": "bjBjLX9fvPkMRNpfJhl7tVPGk71jEYYc7EEea2PvlTj+aBICi7bD+ySeBeXukYaEa1xhu9dMbQ3t7p1j610hDQ=="
 }

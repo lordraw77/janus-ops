@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (migration 0052)
+## 0.20.0 — 2026-12-07 (migration 0052)
 
 **Added**
 - **Single sign-on with OpenID Connect**, next to LDAP and the break-glass account (off unless `JANUS_OIDC_ISSUER` is
