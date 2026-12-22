@@ -61,7 +61,7 @@ def _catalog_error(exc: CatalogError) -> HTTPException:
 
 class SourceIn(BaseModel):
     name: str = Field(pattern=NAME_PATTERN)
-    kind: Literal["git", "upload", "editor", "network", "sftp"]
+    kind: Literal["git", "upload", "editor", "network", "sftp", "scp"]
     url: str | None = Field(default=None, max_length=2048)
     ref: str | None = Field(default=None, max_length=200)
     credential_id: uuid.UUID | None = None
@@ -377,12 +377,12 @@ async def create_source(body: SourceIn, request: Request, session: Manager) -> d
             if not body.url:
                 raise CatalogError("url_required")
             config = {"url": git.validate_git_url(body.url), "ref": git.validate_ref(body.ref)}
-        elif body.kind == "sftp":
+        elif body.kind in ("sftp", "scp"):
             if not body.url:
                 raise CatalogError("url_required")
             if credential_id is None:
                 raise CatalogError("credential_required")
-            config = sftp_source.parse_url(body.url)
+            config = sftp_source.parse_url(body.url, body.kind)
         elif body.kind == "network":
             if not body.mount_path:
                 raise CatalogError("mount_path_required")
@@ -391,7 +391,7 @@ async def create_source(body: SourceIn, request: Request, session: Manager) -> d
             credential_id = None
     except CatalogError as exc:
         raise _catalog_error(exc) from None
-    if credential_id is not None and body.kind not in ("git", "sftp"):
+    if credential_id is not None and body.kind not in ("git", "sftp", "scp"):
         raise HTTPException(422, "credential_not_applicable")
     async with request.app.state.engine.begin() as conn:
         if credential_id is not None:
@@ -403,13 +403,13 @@ async def create_source(body: SourceIn, request: Request, session: Manager) -> d
             ).first()
             if body.kind == "git" and (cred is None or cred.kind != "ssh_key"):
                 raise HTTPException(422, "deploy_key_required")
-            if body.kind == "sftp":
+            if body.kind in ("sftp", "scp"):
                 if cred is None or cred.kind not in ("ssh_key", "ssh_password"):
                     raise HTTPException(422, "credential_kind_unsupported")
                 config["username"] = config.get("username") or cred.username
                 if not config["username"]:
                     raise HTTPException(422, "no_username")
-                config["url"] = sftp_source.canonical_url(config)
+                config["url"] = sftp_source.canonical_url(config, body.kind)
         try:
             sid = await conn.scalar(
                 text(
@@ -467,7 +467,7 @@ async def _sync(request: Request, source_id: uuid.UUID, session: Session) -> dic
     vault: Vault = request.app.state.vault
     async with engine.begin() as conn:
         source = await _source(conn, source_id)
-    if source.kind not in ("git", "network", "sftp"):
+    if source.kind not in ("git", "network", "sftp", "scp"):
         raise HTTPException(422, "not_syncable")
     config: dict[str, Any] = source.config or {}
     learned_host_key: str | None = None
@@ -478,12 +478,13 @@ async def _sync(request: Request, source_id: uuid.UUID, session: Session) -> dic
                     conn, vault, str(source.credential_id) if source.credential_id else None
                 )
             files = await git.fetch(config["url"], config.get("ref"), key)
-        elif source.kind == "sftp":
+        elif source.kind in ("sftp", "scp"):
             if source.credential_id is None:
                 raise CatalogError("credential_required")
             async with engine.connect() as conn:
                 auth = await sftp_source.credential_auth(conn, vault, str(source.credential_id))
-            files, host_key = await sftp_source.fetch(
+            pull = sftp_source.fetch if source.kind == "sftp" else sftp_source.fetch_scp
+            files, host_key = await pull(
                 config,
                 auth,
                 config.get("host_key"),

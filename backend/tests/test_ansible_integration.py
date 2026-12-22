@@ -95,3 +95,20 @@ def test_only_admins_manage_sources_and_sftp_is_checked_before_saving() -> None:
             json={**base, "url": "sftp://h/srv/x", "credential_id": str(uuid.uuid4())},
         )
         assert r.status_code == 422 and _error(r) == "credential_kind_unsupported"
+
+
+def test_scp_source_is_checked_like_sftp_and_uses_its_own_scheme() -> None:
+    with signed_in("alice") as admin:
+        base = {"name": "scp-src", "kind": "scp"}
+        r = admin.post("/api/v1/ansible/sources", json={**base, "url": "scp://h/srv/x"})
+        assert r.status_code == 422 and _error(r) == "credential_required"
+        r = admin.post(
+            "/api/v1/ansible/sources",
+            json={**base, "url": "sftp://h/srv/x", "credential_id": str(uuid.uuid4())},
+        )
+        assert r.status_code == 422 and _error(r) == "invalid_scp_url"
+        r = admin.post(
+            "/api/v1/ansible/sources",
+            json={**base, "url": "scp://h/srv/x", "credential_id": str(uuid.uuid4())},
+        )
+        assert r.status_code == 422 and _error(r) == "credential_kind_unsupported"

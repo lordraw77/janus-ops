@@ -652,7 +652,7 @@ Rationale for the order: F1 gives immediate value without an agent and builds th
 | On-disk buffer (bbolt, 24 h) and deferred sending (FR-23, AC-05) | ✅ | Go tests: unconfirmed samples resent after reconnection; idempotent ingest (unique index `series_id, time`). E2E: server stopped for 3 min → 27 points, maximum gap 10.04 s |
 | NOC dashboard (FR-24): host hexagon, node cards with CPU/RAM/disk and sparkline, "needs attention" | ✅ | API tests; screenshot. "Needs attention" uses fixed thresholds until F3 brings checks, problems and notifications |
 | Node page: agent, actions, 1h/6h/24h/7d charts, ports, processes, systemd | ✅ | API tests of the charts; screenshot |
-| AC-04 on Debian **and Rocky**, amd64 **and arm64** | ⚠️ | Verified on Debian 13 amd64; Rocky and arm64 not tried yet |
+| AC-04 on Debian **and Rocky**, amd64 **and arm64** | ✅ partial | `scripts/agent-e2e.sh` (`make agent/e2e`): throwaway server behind a self-signed TLS proxy, one systemd container per host, bootstrap through the API, wait for online and for a telemetry point. Debian 13 amd64 **1.0 s**, Rocky 9.9 amd64 **1.9 s**, Rocky 9.9 arm64 **15 s** (qemu), Debian 12 arm64 **7.1 s** (qemu); all with the 0.20.0 agent, non-root user with `sudo -n`. **Debian 13 arm64 not verified**: under qemu-user systemd 257 cannot set up any mount namespace (`PrivateTmp` on `/bin/true` fails with `Invalid argument`), so no unit with sandboxing starts; needs real arm64 hardware. Not covered: Rocky 8, armv7, root login, behind a proxy |
 | 1m/1h continuous aggregates, 500-node load test (NFR-05) | ✅ | Migration `0025`: `metric_1m` (14 days) and `metric_1h` (400 days), not real-time (a real-time view was 1 s instead of 2 ms with 17,500 series); charts of 6 h or more read them plus the raw tail of their own series, 30 and 90 day ranges added; dashboard sparklines and `latest` rewritten. Load test on a throwaway TimescaleDB: **500 agents x 200 series = 10k points/s for 3 minutes, p99 131 ms, no errors**; it found the connection pool (5+10) starving at that rate: `JANUS_DB_POOL_SIZE`/`JANUS_DB_MAX_OVERFLOW`. A 3.3 GB working set on the test host (swap, rotational disk) gave multi-second tails: see `docs/SIZING.md`. The web socket layer and compression ratio were not measured |
 
 Decisions (Security):
@@ -804,7 +804,7 @@ Common rules:
 | SSH password (`sshpass`) | ✅ | Unit tests: inventory with `ansible_password` and without BatchMode |
 | Jump host: one hop, key only, `ProxyCommand` with the jump host's key | ✅ | Unit tests: refusals (not pinned, with a password, chained), inventory and known_hosts with the jump host. Not tried on two real hosts |
 | Survey: `<name>.survey.json` next to the playbook (text, integer, boolean, choice); values frozen in `job_run.survey_values`, passed with `-e @file` 0600 | ✅ | Migration `0013`; unit tests on parsing, defaults and types; integration tests: API refusals and values saved in the run |
-| SFTP source (read-only, `sftp://` with a credential from the vault, TOFU host key saved in the source) | ⚠️ | Unit tests on the URLs; integration tests on the refusals (credential, URL, type). SCP not implemented. Real sync against an SFTP server not tried |
+| SFTP source (read-only, `sftp://` with a credential from the vault, TOFU host key saved in the source) | ⚠️ | Unit tests on the URLs; integration tests on the refusals (credential, URL, type). **SCP** (`scp://`, migration `0053`, for servers without an SFTP subsystem): `scp -r` into a private temporary folder that is watched while it fills (stops at 32 MiB / 2000 files), then walked like the SFTP tree; links are not followed locally, the remote side follows its own. Tried against a real OpenSSH server with no SFTP subsystem (Alpine): tree, host key pinning, changed key, missing path, unreachable port, 41 MB tree stopped mid-download. Sync of an SFTP source against a real server not tried |
 | UI: sources, upload, editor with versions and diff, run start with node selection, history with log | ✅ | `tsc`, ESLint, static build; browser test against the live stack: new editor source, new file, edit and save a version, dry run on a real node (`succeeded`, exit 0), clean up |
 | Dedicated integration tests in the suite | ✅ | `tests/test_ansible_integration.py`, `tests/test_ansible_*_unit.py`; full suite with TimescaleDB 2.32 and lldap through `scripts/integration-test.sh` |
 
@@ -1011,10 +1011,10 @@ STATE
                F6 Ansible, F7 AI Copilot; F8: exec/PTY through the agent, signed auto-update with rollback and mass rollout,
                workflows (webhook trigger, conditional branches), GitOps, SNMP, external AD/LDAP (FR-07),
                external secret manager (FR-86: OpenBao/Vault Transit and KV, OpenBao in the stack with auto-unseal)
-  Open:        Ansible run on a real host (jump host included); SFTP sync on a real server; real Git clone (F6); real PBS test (F5); CSP for the exported UI; retention of the recordings;
+  Open:        Ansible run on a real host (jump host included); SFTP sync on a real server; Debian 13 on real arm64 (AC-04); real Git clone (F6); real PBS test (F5); CSP for the exported UI; retention of the recordings;
                external AD/LDAP on a real AD; "by reference" credentials (KV, read-only); (the visual workflow editor, resume after a restart, SNMP templates, traps and MIBs are done);
                OIDC; NTLM proxy; Windows agent; the rest of F8+ is §5.13;
-               AC-04 on Rocky; E2E behind squid (NFR-02); load test (NFR-05);
+               E2E behind squid (NFR-02); load test (NFR-05);
                continuous aggregates; manual agent installation without SSH; manual browser tests of the F8 interfaces;
                [VERIFY] Proxmoxer async, aiodocker ssh, NTLM Go, Taskiq
   Next:        the F8+ backlog (§5.13); OIDC;

@@ -235,10 +235,11 @@ export function AnsibleConsole() {
                 {source.kind === "git" && `Git: ${source.url}${source.ref ? ` @ ${source.ref}` : ""}`}
                 {source.kind === "network" && `Mount: ${source.mount_path}`}
                 {source.kind === "sftp" && `SFTP: ${source.url}`}
+                {source.kind === "scp" && `SCP: ${source.url}`}
                 {(source.kind === "editor" || source.kind === "upload") && "Writable in Janus-Ops"}
               </p>
               <div className="flex flex-wrap gap-2">
-                {manage && (source.kind === "git" || source.kind === "network" || source.kind === "sftp") && (
+                {manage && (source.kind === "git" || source.kind === "network" || source.kind === "sftp" || source.kind === "scp") && (
                   <Button disabled={busy} onClick={() => void syncSource(source)}>
                     <RefreshCw size={14} /> Sync
                   </Button>
@@ -622,7 +623,7 @@ function SourceModal({
   const [credentialId, setCredentialId] = useState("");
   const [mountPath, setMountPath] = useState("");
   const [saving, setSaving] = useState(false);
-  const credentials = useLoad<CredentialRow[]>(kind === "git" || kind === "sftp" ? "/credentials" : null);
+  const credentials = useLoad<CredentialRow[]>(kind === "git" || kind === "sftp" || kind === "scp" ? "/credentials" : null);
   const keys = (credentials.data ?? []).filter((c) => c.kind === "ssh_key");
   const sftpCredentials = (credentials.data ?? []).filter((c) => c.kind === "ssh_key" || c.kind === "ssh_password");
 
@@ -635,7 +636,7 @@ function SourceModal({
       body.ref = ref.trim() || null;
       body.credential_id = credentialId || null;
     }
-    if (kind === "sftp") {
+    if (kind === "sftp" || kind === "scp") {
       body.url = url.trim();
       body.credential_id = credentialId || null;
     }
@@ -659,6 +660,7 @@ function SourceModal({
             <option value="git">Git repository (read-only)</option>
             <option value="network">Mounted directory on the server (read-only)</option>
             <option value="sftp">Directory on an SFTP server (read-only)</option>
+            <option value="scp">Directory over SCP, for servers without SFTP (read-only)</option>
           </Select>
         </Field>
         {kind === "git" && (
@@ -681,16 +683,16 @@ function SourceModal({
             </Field>
           </>
         )}
-        {kind === "sftp" && (
+        {(kind === "sftp" || kind === "scp") && (
           <>
             <Field
-              label="SFTP URL"
-              hint="sftp://user@host[:port]/absolute/directory. The host key is pinned on the first sync."
+              label={kind === "scp" ? "SCP URL" : "SFTP URL"}
+              hint={`${kind}://user@host[:port]/absolute/directory. The host key is pinned on the first sync.`}
             >
               <TextInput
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
-                placeholder="sftp://deploy@files.example.lan/srv/ansible"
+                placeholder={`${kind}://deploy@files.example.lan/srv/ansible`}
                 required
               />
             </Field>

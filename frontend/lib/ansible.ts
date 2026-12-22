@@ -4,7 +4,7 @@ import { api, message } from "@/lib/api";
 
 /** Playbook catalog API types (backend: janus_ops.ansible). */
 
-export type SourceKind = "git" | "upload" | "editor" | "network" | "sftp";
+export type SourceKind = "git" | "upload" | "editor" | "network" | "sftp" | "scp";
 
 export type SurveyQuestion = {
   name: string;
