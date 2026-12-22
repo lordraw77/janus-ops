@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.21.1 — 2026-12-22
+
+**Changed**
+- Suggested checks: a dotted line ties each check to its **+** button.
+
 ## 0.21.0 — 2026-12-22 (migration 0053)
 
 **Added**

@@ -975,10 +975,12 @@ export function ChecksCard({ nodeId, nodeName }: { nodeId: string; nodeName: str
           <ul className="space-y-1">
             {suggestions.data!.map((s) => (
               <li key={s.check.name} className="flex items-center gap-2 text-xs">
-                <span className="min-w-0 flex-1 truncate">
+                <span className="min-w-0 truncate">
                   {s.check.name}
                   <span className="ml-2 font-mono text-[10px] text-fg-muted">{describeCheck(s.check)}</span>
                 </span>
+                {/* dotted leader: ties the check to its button on wide screens */}
+                <span className="min-w-4 flex-1 translate-y-1 border-b border-dotted border-fg-muted/40" aria-hidden />
                 <Button onClick={() => void add([s])} aria-label={`Add ${s.check.name}`}>
                   <Plus className="h-3 w-3" aria-hidden />
                 </Button>
