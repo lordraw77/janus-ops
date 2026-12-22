@@ -13,6 +13,7 @@ func (c *Collector) platformMetrics(p *points, elapsed float64, first bool) {
 	c.memMetrics(p)
 	c.diskMetrics(p, elapsed, first)
 	c.fsMetrics(p)
+	c.volumeMetrics(p)
 	c.netMetrics(p, elapsed, first)
 	if up, err := c.Uptime(); err == nil {
 		p.add("system.uptime_s", up)

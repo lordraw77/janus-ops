@@ -5,8 +5,10 @@ package collect
 import (
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // skipDisk filters pseudo devices out of /sys/block.
@@ -64,12 +66,177 @@ func (c *Collector) diskMetrics(p *points, elapsed float64, first bool) {
 	}
 }
 
-// Local, block-backed file systems. Network file systems are left out: statfs can hang on
-// them, and they are monitored on their server.
+// Local, block-backed file systems. Network file systems are handled by volumeMetrics: statfs can
+// hang on them.
 var realFS = map[string]bool{
 	"ext2": true, "ext3": true, "ext4": true, "xfs": true, "btrfs": true, "zfs": true,
 	"vfat": true, "exfat": true, "f2fs": true, "jfs": true, "reiserfs": true, "ntfs": true,
 	"ntfs3": true, "bcachefs": true,
+}
+
+// External volumes: what another machine or device serves. They are reported as mount.up even
+// when /etc/fstab does not list them.
+var networkFS = map[string]bool{
+	"nfs": true, "nfs4": true, "cifs": true, "smb3": true, "ceph": true, "glusterfs": true,
+	"fuse.glusterfs": true, "fuse.sshfs": true, "fuse.rclone": true, "davfs": true,
+	"lustre": true, "beegfs": true, "9p": true, "virtiofs": true,
+}
+
+// fstab entries that are not volumes.
+var pseudoFS = map[string]bool{
+	"swap": true, "proc": true, "sysfs": true, "tmpfs": true, "devtmpfs": true, "devpts": true,
+	"debugfs": true, "securityfs": true, "cgroup": true, "cgroup2": true, "hugetlbfs": true,
+	"mqueue": true,
+}
+
+// How long a network file system has to answer statfs before it counts as down.
+var statfsTimeout = 2 * time.Second
+
+// systemMount tells the mount points that are no one's volume: the system's own disks, and what
+// container runtimes and sessions mount and drop.
+func systemMount(point string) bool {
+	if point == "/" || point == "/boot" || strings.HasPrefix(point, "/boot/") {
+		return true
+	}
+	for _, p := range []string{"/proc/", "/sys/", "/dev/", "/run/", "/var/lib/docker/", "/var/lib/kubelet/", "/var/lib/containers/"} {
+		if strings.HasPrefix(point, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// expectedMounts lists the volumes /etc/fstab says must be mounted (noauto ones are mounted only
+// on request, unless systemd mounts them on first access).
+func (c *Collector) expectedMounts() []string {
+	lines, err := readLines(filepath.Join(c.Root, "etc", "fstab"))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, f := range lines {
+		if len(f) < 3 || strings.HasPrefix(f[0], "#") || pseudoFS[f[2]] {
+			continue
+		}
+		options := ""
+		if len(f) > 3 {
+			options = "," + f[3] + ","
+		}
+		if strings.Contains(options, ",noauto,") && !strings.Contains(options, ",x-systemd.automount,") {
+			continue
+		}
+		point := unescapeMount(f[1])
+		if !strings.HasPrefix(point, "/") {
+			continue
+		}
+		if point = filepath.Clean(point); !systemMount(point) {
+			out = append(out, point)
+		}
+	}
+	return out
+}
+
+// mounted maps every mount point to its file system type; a real one hides the autofs below it.
+func (c *Collector) mounted() (map[string]string, error) {
+	lines, err := readLines(c.path("self", "mountinfo"))
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, f := range lines {
+		for i, v := range f {
+			if v != "-" || i < 5 || i+1 >= len(f) {
+				continue
+			}
+			point := unescapeMount(f[4])
+			if f[i+1] != "autofs" || out[point] == "" {
+				out[point] = f[i+1]
+			}
+			break
+		}
+	}
+	return out, nil
+}
+
+// statAll statfs's network mounts without letting a dead server stop the sample: a call that does
+// not return in time is left running, and is not started again until it does.
+func (c *Collector) statAll(points []string) map[string]FSStat {
+	if c.pending == nil {
+		c.pending = map[string]chan statfsResult{}
+	}
+	for _, point := range points {
+		if _, busy := c.pending[point]; busy {
+			continue
+		}
+		ch := make(chan statfsResult, 1)
+		c.pending[point] = ch
+		go func(statfs func(string) (FSStat, error), point string) {
+			st, err := statfs(point)
+			ch <- statfsResult{st, err}
+		}(c.FS, point)
+	}
+	out := map[string]FSStat{}
+	deadline := time.After(statfsTimeout)
+	expired := false
+	for _, point := range points {
+		var r statfsResult
+		if expired {
+			select {
+			case r = <-c.pending[point]:
+			default:
+				continue
+			}
+		} else {
+			select {
+			case r = <-c.pending[point]:
+			case <-deadline:
+				expired = true
+				continue
+			}
+		}
+		delete(c.pending, point)
+		if r.err == nil {
+			out[point] = r.st
+		}
+	}
+	return out
+}
+
+// volumeMetrics reports mount.up for each external volume (1 = mounted and answering), and the
+// use of the network ones; local file systems are measured by fsMetrics.
+func (c *Collector) volumeMetrics(p *points) {
+	mounted, err := c.mounted()
+	if err != nil {
+		return
+	}
+	volumes := map[string]bool{}
+	for _, point := range c.expectedMounts() {
+		volumes[point] = true
+	}
+	for point, fsType := range mounted {
+		if networkFS[fsType] && !systemMount(point) {
+			volumes[point] = true
+		}
+	}
+	var network []string
+	for point := range volumes {
+		if networkFS[mounted[point]] {
+			network = append(network, point)
+		}
+	}
+	sort.Strings(network)
+	stats := c.statAll(network)
+	for point := range volumes {
+		up := 0.0
+		st, answered := stats[point]
+		if fsType, ok := mounted[point]; ok && (answered || !networkFS[fsType]) {
+			up = 1
+		}
+		p.add("mount.up", up, "mount", point)
+		if answered && st.Size > 0 {
+			fsUsage(p, point, st)
+		}
+	}
 }
 
 // unescapeMount decodes the octal escapes of mountinfo (\040 = space).
@@ -142,14 +309,18 @@ func (c *Collector) fsMetrics(p *points) {
 		if err != nil || st.Size == 0 {
 			continue
 		}
-		used := float64(st.Size - st.Free)
-		// like df: space reserved for root counts as neither used nor available
-		p.add("fs.used_pct", pct(used, used+float64(st.Avail)), "mount", m.Point)
-		p.add("fs.free_bytes", float64(st.Avail), "mount", m.Point)
-		p.add("fs.size_bytes", float64(st.Size), "mount", m.Point)
-		if st.Files > 0 {
-			p.add("fs.inodes_used_pct", pct(float64(st.Files-st.FilesFree), float64(st.Files)), "mount", m.Point)
-		}
+		fsUsage(p, m.Point, st)
+	}
+}
+
+func fsUsage(p *points, point string, st FSStat) {
+	used := float64(st.Size - st.Free)
+	// like df: space reserved for root counts as neither used nor available
+	p.add("fs.used_pct", pct(used, used+float64(st.Avail)), "mount", point)
+	p.add("fs.free_bytes", float64(st.Avail), "mount", point)
+	p.add("fs.size_bytes", float64(st.Size), "mount", point)
+	if st.Files > 0 {
+		p.add("fs.inodes_used_pct", pct(float64(st.Files-st.FilesFree), float64(st.Files)), "mount", point)
 	}
 }
 

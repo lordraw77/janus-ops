@@ -7,6 +7,11 @@
   version, internal or external directory, OIDC, compose profiles and overlays, secret manager, agents, AI), keeps
   existing secrets, saves a backup and checks the result with `docker compose config`. `make docker/*` now also uses
   the overlays listed in `COMPOSE_FILE`.
+- **External volumes** (Linux agent): `mount.up` tells whether each volume of `/etc/fstab` and each network share (NFS,
+  CIFS, Ceph, GlusterFS, sshfs…) is mounted and answering, and network shares now report their use. **Discovery** proposes
+  a check per volume. A share mounted outside fstab that gets unmounted stops reporting (the check turns UNKNOWN).
+  **Update the agents** to get it.
+- Network watch: networks up to a **/21** (larger than 1024 addresses are swept in batches).
 - **SCP sources for Ansible** (`scp://[user@]host[:port]/dir`), next to SFTP, for servers that have no SFTP subsystem
   (routers, appliances, minimal images). SSH key or password from the vault, host key pinned on the first sync, same size
   and count limits (the download is stopped while it runs if it passes them). The remote side follows its own symbolic

@@ -304,7 +304,7 @@ export function CheckEditor({
         </Field>
         {kind === "metric" && (
           <>
-            <Field label="Metric" hint="e.g. cpu.usage_pct, mem.used_pct, fs.used_pct, load.1, disk.util_pct">
+            <Field label="Metric" hint="e.g. cpu.usage_pct, mem.used_pct, fs.used_pct, load.1, disk.util_pct, mount.up (1 = volume mounted)">
               <TextInput name="metric" required defaultValue={String(p.metric ?? "cpu.usage_pct")} />
             </Field>
             <Field label="Labels" hint="Optional, e.g. mount=/ — empty = all series, the worst one counts">

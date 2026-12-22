@@ -20,7 +20,11 @@ import struct
 from dataclasses import dataclass, field
 from pathlib import Path
 
-MAX_ADDRESSES = 1024  # a /22: the kernel neighbour table holds 1024 entries by default
+MAX_ADDRESSES = 2048  # a /21
+# The kernel neighbour table holds 1024 entries by default: a larger network is swept in batches,
+# and the table is read after each one, before the next batch can push its entries out.
+NEIGHBOUR_TABLE = 1024
+BATCH = 512
 SETTLE_S = 9.0
 PARALLEL_SENDS = 128
 ARP_FLAG_COMPLETE = 0x2
@@ -173,6 +177,7 @@ async def sweep(net: ipaddress.IPv4Network, settle_s: float = SETTLE_S) -> Sweep
     result = Sweep()
     loop = asyncio.get_running_loop()
     addresses = hosts(net)
+    size = BATCH if net.num_addresses > NEIGHBOUR_TABLE else len(addresses)
     sock = _icmp_socket()
     icmp = sock is not None
     if sock is None:
@@ -181,13 +186,14 @@ async def sweep(net: ipaddress.IPv4Network, settle_s: float = SETTLE_S) -> Sweep
     try:
         loop.add_reader(sock.fileno(), _drain_replies, sock, result.pinged)
         try:
-            await _send_all(sock, addresses, icmp)
-            await asyncio.sleep(settle_s)
+            for start in range(0, len(addresses), size):
+                await _send_all(sock, addresses[start : start + size], icmp)
+                await asyncio.sleep(settle_s)
+                result.macs.update(await asyncio.to_thread(_read_arp, net))
         finally:
             loop.remove_reader(sock.fileno())
     finally:
         sock.close()
-    result.macs = await asyncio.to_thread(_read_arp, net)
     result.pinged &= set(addresses)
     return result
 

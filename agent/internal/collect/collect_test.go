@@ -109,7 +109,7 @@ func TestSampleComputesRatesFromTheSecondCycle(t *testing.T) {
 			t.Errorf("%s = %v, want %v", k, first[k], v)
 		}
 	}
-	for _, k := range []string{"fs.used_pct{/mnt/bind}", "fs.used_pct{/proc}", "fs.used_pct{/mnt/nfs}"} {
+	for _, k := range []string{"fs.used_pct{/mnt/bind}", "fs.used_pct{/proc}"} {
 		if _, ok := first[k]; ok {
 			t.Errorf("%s must not be collected", k)
 		}

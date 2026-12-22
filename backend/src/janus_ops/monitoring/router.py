@@ -525,6 +525,7 @@ def _suggest(
     ssh_port: int | None,
     mounts: list[str],
     facts: dict[str, Any] | None,
+    volumes: list[str] | None = None,
 ) -> list[Suggestion]:
     out: list[Suggestion] = []
 
@@ -568,6 +569,17 @@ def _suggest(
                 crit_threshold=95,
                 check_cycles=2,
                 interval_s=300,
+            )
+        for volume in volumes or []:
+            add(
+                f"External volume {volume}",
+                name=f"Volume {volume} mounted"[:256],
+                kind="metric",
+                params={"metric": "mount.up", "labels": {"mount": volume}},
+                comparison="lt",
+                crit_threshold=1,
+                check_cycles=2,
+                interval_s=60,
             )
         add("systemd host", name="Systemd units", kind="systemd", check_cycles=2, interval_s=60)
         seen: set[tuple[str, int]] = set()
@@ -635,6 +647,19 @@ async def discover(request: Request, node_id: uuid.UUID, session: Reader) -> lis
                 {"id": node_id},
             )
         ]
+        # only what the agent reported recently: a volume removed from fstab is not proposed
+        volumes = [
+            r.mount
+            for r in await conn.execute(
+                text(
+                    "SELECT s.labels->>'mount' AS mount FROM metric_series s"
+                    " WHERE s.node_id = :id AND s.name = 'mount.up' AND EXISTS ("
+                    "  SELECT 1 FROM metric_point p WHERE p.series_id = s.id"
+                    "  AND p.time > now() - interval '5 minutes') ORDER BY 1"
+                ),
+                {"id": node_id},
+            )
+        ]
         existing = {
             r.name
             for r in await conn.execute(
@@ -647,6 +672,7 @@ async def discover(request: Request, node_id: uuid.UUID, session: Reader) -> lis
         ssh_port=int(ssh.config.get("port", 22)) if ssh else None,
         mounts=mounts,
         facts=agent.facts if agent else None,
+        volumes=volumes,
     )
     return [s for s in suggestions if s.check.name not in existing]
 

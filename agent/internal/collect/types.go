@@ -19,4 +19,9 @@ type diskCounters struct {
 
 type netCounters struct{ rx, tx uint64 }
 
+type statfsResult struct {
+	st  FSStat
+	err error
+}
+
 const maxCmd = 256

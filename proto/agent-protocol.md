@@ -111,6 +111,7 @@ sends neither, and the server treats the node as having no discovery data.
 | `disk.util_pct` | `device` | % |
 | `fs.used_pct`, `fs.inodes_used_pct` | `mount` | % |
 | `fs.free_bytes`, `fs.size_bytes` | `mount` | B |
+| `mount.up` (Linux) | `mount` | 1 = mounted and answering, 0 = not. For the volumes of `/etc/fstab` (not `/`, `/boot`, swap, `noauto`) and every mounted network file system, whose `fs.*` are reported too |
 | `net.rx_bytes_ps`, `net.tx_bytes_ps` | `iface` | B/s |
 | `system.uptime_s` | | s |
 | `proc.count` | | |

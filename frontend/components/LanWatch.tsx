@@ -521,7 +521,7 @@ function SubnetDialog({ subnet, onClose, onSaved }: { subnet: LanSubnet | null; 
         <Field label="Name">
           <TextInput value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Office LAN" required autoFocus />
         </Field>
-        <Field label="Network" hint="CIDR, at most a /22 (1024 addresses). The server must be attached to it.">
+        <Field label="Network" hint="CIDR, at most a /21 (2048 addresses). The server must be attached to it.">
           <TextInput value={cidr} onChange={(e) => setCidr(e.target.value)} placeholder="192.168.0.0/24" disabled={!!subnet} required />
         </Field>
         <Field label="Sweep every">
@@ -600,7 +600,7 @@ function ScanDialog({ onClose, onDone }: { onClose: () => void; onDone: () => vo
         </div>
       ) : (
         <form onSubmit={(e) => void run(e)} className="space-y-3">
-          <Field label="Network" hint="CIDR, at most a /22. The server must be attached to it. A scan takes about ten seconds.">
+          <Field label="Network" hint="CIDR, at most a /21. The server must be attached to it. A scan takes about ten seconds, up to 40 for a /21.">
             <TextInput value={cidr} onChange={(e) => setCidr(e.target.value)} placeholder="192.168.0.0/24" required autoFocus />
           </Field>
           <Field label="Name" hint="Optional: the network itself by default">

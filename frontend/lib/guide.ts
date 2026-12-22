@@ -366,7 +366,7 @@ export const GUIDE: GuideSection[] = [
         ordered: true,
         items: [
           "ARP does not cross a router or the bridge of a container, so the sweep is done by a **scanner** container on the host network. Add `lan-watch` to `COMPOSE_PROFILES` in `deploy/.env` and start the stack again (`make docker/run`). It needs no capability; the page tells you when no scanner is running.",
-          "Open **Network watch**, tab **Networks**, and choose **Watch a network**: a name, the network in CIDR notation (at most a /22) and how often to sweep, from every minute to every day. The server must be attached to that network; a network behind a router is reported as not reachable.",
+          "Open **Network watch**, tab **Networks**, and choose **Watch a network**: a name, the network in CIDR notation (at most a /21) and how often to sweep, from every minute to every day. The server must be attached to that network; a network behind a router is reported as not reachable.",
           "**Sweep now** runs a sweep at once. The first one lists every host that is up. **Scan a network now** scans a network you type in without setting up a schedule and **saves the result** (hosts and history); tick *Keep watching it* to keep sweeping it, otherwise it is saved as paused and you can sweep it again from the list.",
         ],
       },

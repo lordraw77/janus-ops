@@ -32,9 +32,9 @@ def test_networks_that_cannot_be_watched(cidr: str) -> None:
 
 def test_network_limits() -> None:
     assert lan_probe.parse_network("192.168.1.7/24") == ipaddress.ip_network("192.168.1.0/24")
-    assert lan_probe.parse_network("10.0.0.0/22").num_addresses == lan_probe.MAX_ADDRESSES
+    assert lan_probe.parse_network("10.0.0.0/21").num_addresses == lan_probe.MAX_ADDRESSES
     with pytest.raises(ValueError, match="cidr_too_large"):
-        lan_probe.parse_network("10.0.0.0/21")
+        lan_probe.parse_network("10.0.0.0/20")
 
 
 def test_only_complete_entries_inside_the_network_count() -> None:
@@ -181,3 +181,23 @@ def test_mac_changes_do_not_cut_the_availability() -> None:
 
 def test_a_host_unknown_in_the_period_has_no_segments() -> None:
     assert lan.build_segments(at(0), at(20), None, []) == []
+
+
+def test_a_large_network_is_swept_in_batches(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The neighbour table is read after each batch: entries of one batch may be gone later."""
+    sent: list[int] = []
+
+    async def send(_sock: object, addresses: list[str], _icmp: bool) -> None:
+        sent.append(len(addresses))
+
+    def arp(_net: ipaddress.IPv4Network) -> dict[str, str]:
+        return {f"10.0.0.{len(sent)}": "aa:bb:cc:00:00:01"}  # only what this batch left there
+
+    monkeypatch.setattr(lan_probe, "_send_all", send)
+    monkeypatch.setattr(lan_probe, "_read_arp", arp)
+    swept = asyncio.run(lan_probe.sweep(ipaddress.IPv4Network("10.0.0.0/21"), settle_s=0))
+    assert sent == [512, 512, 512, 510]
+    assert sorted(swept.macs) == ["10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"]
+    sent.clear()
+    asyncio.run(lan_probe.sweep(ipaddress.IPv4Network("10.0.0.0/22"), settle_s=0))
+    assert sent == [1022]

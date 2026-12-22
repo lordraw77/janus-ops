@@ -29,6 +29,9 @@ type Collector struct {
 	// Root is prepended to the configuration files read for service discovery ("/" normally).
 	Root string
 
+	// statfs calls on network mounts that have not returned yet
+	pending map[string]chan statfsResult
+
 	last      time.Time
 	cpu       cpuTimes
 	disks     map[string]diskCounters

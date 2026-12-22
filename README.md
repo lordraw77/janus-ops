@@ -213,7 +213,7 @@ terminals can be open in tabs; a jump host configured on the node is used automa
 ### Agent and NOC dashboard
 
 `janus-agent` is a static Go binary (Linux amd64/arm64, systemd) that sends telemetry every
-10 seconds: CPU, load, memory and swap, disk I/O, file systems, network, uptime, failed systemd
+10 seconds: CPU, load, memory and swap, disk I/O, file systems, external volumes (mounted or not), network, uptime, failed systemd
 units, listening ports and top processes. It only connects **out** to the server over HTTPS
 (port 443, through an HTTP(S) proxy if configured) and opens no port.
 
@@ -493,7 +493,7 @@ Logo, favicons, tokens, base CSS, reference components and the app-shell mockup 
 > **Windows agent**, **AI providers with fallback routes**, **MCP tools** for the Copilot, the **Operate** chat and the
 > **archive with retention**. Release 0.13 adds **SNMP v2c traps and MIB names**, check templates built from the OID catalog,
 > **configuration export and import**, showing a credential's secret with its own permission, the Copilot knowing which
-> hypervisor a VM runs on, chosen models picked from lists, 5 and 15 minute charts and a round of UI polish. Releases 0.14–0.20 add **RDP in the browser** (guacd), the Proxmox graphical console, **credentials by reference** (OpenBao/Vault KV), GitOps over SSH, **VM and Docker probes**, **capacity forecast**, **alerts as a workflow trigger** and **approvals on Telegram** (off by default) and **single sign-on with OpenID Connect**. Release 0.21 adds **SCP sources for Ansible** and a **terminal configurator** for the Compose stack; see the [changelog](CHANGELOG.md).
+> hypervisor a VM runs on, chosen models picked from lists, 5 and 15 minute charts and a round of UI polish. Releases 0.14–0.20 add **RDP in the browser** (guacd), the Proxmox graphical console, **credentials by reference** (OpenBao/Vault KV), GitOps over SSH, **VM and Docker probes**, **capacity forecast**, **alerts as a workflow trigger** and **approvals on Telegram** (off by default) and **single sign-on with OpenID Connect**. Release 0.21 adds **SCP sources for Ansible**, a **terminal configurator** for the Compose stack, **external volume checks** and Network watch up to /21; see the [changelog](CHANGELOG.md).
 
 | Phase | Scope |
 |---|---|
