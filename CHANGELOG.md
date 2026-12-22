@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (migration 0053)
+## 0.21.0 — 2026-12-22 (migration 0053)
 
 **Added**
 - **Configuration menu in the terminal**: `scripts/configure.sh` (`make configure`) writes `deploy/.env` (address and TLS,
