@@ -174,7 +174,7 @@ export const GUIDE: GuideSection[] = [
       shot("node-new-check", "The New check form", "A new check. **Describe what to watch** lets the AI draft it from a sentence: you read and edit it before saving."),
       {
         t: "p",
-        text: "A check changes state only after *N* consecutive bad results (the soft state becomes a hard one), flapping checks are recognised and kept quiet, and **Suggested checks** proposes CPU, memory, file systems, failed units and ports from what the agent reports — add them one by one or **Add all**.",
+        text: "A check changes state only after *N* consecutive bad results (the soft state becomes a hard one), flapping checks are recognised and kept quiet, and **Suggested checks** proposes CPU, memory, file systems, failed units and ports from what the agent reports — grouped into system, disks and ports — add a single check, everything for one disk or service (**all**), a whole group (**Add group**) or **Add all**.",
       },
       { t: "h", text: "Telemetry" },
       shot("node-telemetry", "Telemetry charts", "Charts for CPU, memory, load, file systems, disk and network, over **5 minutes to 90 days**: short ranges come from the raw samples, long ones from continuous aggregates."),

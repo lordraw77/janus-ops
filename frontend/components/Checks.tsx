@@ -19,6 +19,7 @@ import {
   type Suggestion,
   describeCheck,
 } from "@/lib/monitoring";
+import { groupSuggestions } from "@/lib/suggestions";
 
 const num = (v: FormDataEntryValue | null): number | null => {
   const s = String(v ?? "").trim();
@@ -972,21 +973,55 @@ export function ChecksCard({ nodeId, nodeName }: { nodeId: string; nodeName: str
             </span>
             <Button onClick={() => void add(suggestions.data ?? [])}>Add all</Button>
           </div>
-          <ul className="space-y-1">
-            {suggestions.data!.map((s) => (
-              <li key={s.check.name} className="flex items-center gap-2 text-xs">
-                <span className="min-w-0 truncate">
-                  {s.check.name}
-                  <span className="ml-2 font-mono text-[10px] text-fg-muted">{describeCheck(s.check)}</span>
-                </span>
-                {/* dotted leader: ties the check to its button on wide screens */}
-                <span className="min-w-4 flex-1 translate-y-1 border-b border-dotted border-fg-muted/40" aria-hidden />
-                <Button onClick={() => void add([s])} aria-label={`Add ${s.check.name}`}>
-                  <Plus className="h-3 w-3" aria-hidden />
-                </Button>
-              </li>
+          <div className="space-y-3">
+            {groupSuggestions(suggestions.data!).map((group) => (
+              <section key={group.title} aria-label={group.title}>
+                <div className="mb-1 flex items-center gap-3 border-b border-line pb-1">
+                  <h4 className="text-[11px] font-semibold uppercase tracking-wide text-fg-muted">{group.title}</h4>
+                  <button
+                    type="button"
+                    className="text-[11px] text-fg-secondary underline hover:text-fg"
+                    onClick={() => void add(group.rows.flatMap((r) => r.items.map((i) => i.s)))}
+                  >
+                    Add group
+                  </button>
+                </div>
+                <ul className="space-y-1">
+                  {group.rows.map((row) => (
+                    <li key={row.label} className="flex items-start gap-3 text-xs">
+                      {row.label && (
+                        <span className="w-48 shrink-0 truncate py-1.5" title={row.label}>
+                          {row.label}
+                        </span>
+                      )}
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        {row.items.map(({ label, s }) => (
+                          <Button
+                            key={s.check.name}
+                            onClick={() => void add([s])}
+                            title={`${s.check.name}: ${describeCheck(s.check)}`}
+                            aria-label={`Add ${s.check.name}`}
+                          >
+                            <Plus className="h-3 w-3" aria-hidden /> {label}
+                          </Button>
+                        ))}
+                        {row.label && row.items.length > 1 && (
+                          <button
+                            type="button"
+                            className="px-1 text-[11px] text-fg-secondary underline hover:text-fg"
+                            onClick={() => void add(row.items.map((i) => i.s))}
+                            aria-label={`Add all checks of ${row.label}`}
+                          >
+                            all {row.items.length}
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             ))}
-          </ul>
+          </div>
         </div>
       )}
       {editing && (

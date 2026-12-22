@@ -1,6 +1,6 @@
 {
-  "version": "0.21.1",
+  "version": "0.21.2",
   "arch": "arm64",
-  "sha256": "1aa49ab967d831ff63781f6f1fd8203fd4680fec6ec7e128fffb7fb43e0fe5b9",
-  "signature": "N1KQ2wkm21t3rVbweH8MlgNFP0H5WmEvI/8y0DbpZsd+CLLyAd0EvLoLlbJXPouI0enfbwrXIrqU6qNvdPGJDQ=="
+  "sha256": "c53db8714a5fcf653983cb38dbf83f69225c857f2410738dc6e33adcc06ffb6a",
+  "signature": "G76KUdEBfVGLRmj1MPQULkGEanemQCG5BYTH6j8rJHMm1zR0wzIH5bRGInYXbqi6Bj9BikC2X54YlvtWV1lSCw=="
 }

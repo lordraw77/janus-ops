@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.21.2 — 2026-12-22
+
+**Changed**
+- **Suggested checks** are grouped into System, Disks and Ports, one row per disk or service: add a single check, all the
+  checks of a disk or service, a whole group or everything. Metric and thresholds show on hover. Replaces the dotted line
+  of 0.21.1.
+
 ## 0.21.1 — 2026-12-22
 
 **Changed**
