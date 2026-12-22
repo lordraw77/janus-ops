@@ -40,7 +40,7 @@
 <header class="hero" id="top">
   <div class="wrap">
     <div>
-      <span class="eyebrow">Open source · Apache-2.0 · Pre-1.0 (0.16)</span>
+      <span class="eyebrow">Open source · Apache-2.0 · Pre-1.0 (0.20)</span>
       <h1>One portal for your whole <em>infrastructure</em> lifecycle.</h1>
       <p class="lead">Monitoring, containers, virtualization, SSH, automation and AI troubleshooting in a single pane of glass. One inventory at the core, decoupled modules around it, and an agent that only ever connects <strong>out</strong>.</p>
       <div class="cta">
@@ -99,7 +99,7 @@
       <article class="card">
         <div class="ico tel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></div>
         <h3>Observability &amp; alerting</h3>
-        <p>High-frequency metrics, service discovery, OK / WARN / CRIT / UNKNOWN with hysteresis, acknowledgements, downtimes, flapping detection, parent/child dependencies and notification routing. SNMP v2c/v3 for NAS, switches and UPS, with check templates built from an OID catalog, v2c traps and MIB names. Charts from 5 minutes to 90 days.</p>
+        <p>High-frequency metrics, service discovery, OK / WARN / CRIT / UNKNOWN with hysteresis, acknowledgements, downtimes, flapping detection, parent/child dependencies and notification routing. SNMP v2c/v3 for NAS, switches and UPS, with check templates built from an OID catalog, v2c traps and MIB names. Charts from 5 minutes to 90 days, and a forecast of the days left before a disk or another series reaches its limit.</p>
         <span class="tag">Checkmk-style</span>
       </article>
       <article class="card">
@@ -111,19 +111,19 @@
       <article class="card">
         <div class="ico warn"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg></div>
         <h3>Virtualization</h3>
-        <p>Proxmox VE clusters: quorum, nodes, storage, VM and LXC lifecycle, snapshots, migration, console, plus backup and replication audit.</p>
+        <p>Proxmox VE clusters: quorum, nodes, storage, VM and LXC lifecycle, snapshots, migration, serial and graphical console, backup and replication audit, and a new VM from a cloud image with reusable cloud-init profiles.</p>
         <span class="tag">Proxmox VE</span>
       </article>
       <article class="card">
         <div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg></div>
-        <h3>SSH bastion</h3>
-        <p>A web terminal with host key pinning, vault-backed credentials, an SFTP browser, multi-tab and broadcast, a snippet library, ProxyJump, and session recording.</p>
+        <h3>SSH bastion &amp; remote desktop</h3>
+        <p>A web terminal with host key pinning, vault-backed credentials, an SFTP browser, multi-tab and broadcast, a snippet library, ProxyJump, and session recording. Windows and xrdp hosts open as an RDP desktop in the browser, with the password taken from the vault.</p>
         <span class="tag">MobaXterm / Termius-style</span>
       </article>
       <article class="card">
         <div class="ico tel"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8 7.5 11 16M16 7.5 13 16"/></svg></div>
         <h3>Automation hub</h3>
-        <p>Ansible playbooks with a dynamic inventory from the database, surveys and live output. A visual workflow builder with webhook, interval and alert triggers, branches and approvals, and management steps: restart a service, container or Proxmox guest, check a process, an HTTP page or a port, wait, retry and verify. Steps that change something wait for a person unless you decide otherwise, and runs resume after a restart.</p>
+        <p>Ansible playbooks with a dynamic inventory from the database, surveys and live output. A visual workflow builder with webhook, interval and alert triggers (the alert can name the VM, stack or container to act on), branches and approvals in the console or on Telegram, and management steps: restart a service, container or Proxmox guest, check a process, an HTTP page or a port, wait, retry and verify. Steps that change something wait for a person unless you decide otherwise, and runs resume after a restart.</p>
         <span class="tag">AWX / n8n-style</span>
       </article>
       <article class="card">
@@ -147,8 +147,14 @@
       <article class="card">
         <div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.2 7.8 8 9 4.8-1.2 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg></div>
         <h3>Access, roles &amp; audit</h3>
-        <p>Sign-in against an LDAP directory, two-factor authentication, roles with fine-grained permissions (reading a stored secret has its own), per-group scoping and an audit log of who did what, from where.</p>
+        <p>Sign-in against an LDAP directory or with OpenID Connect single sign-on, two-factor authentication, roles with fine-grained permissions (reading a stored secret has its own), per-group scoping and an audit log of who did what, from where.</p>
         <span class="tag">Least privilege by default</span>
+      </article>
+      <article class="card">
+        <div class="ico tel"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12l6-6"/></svg></div>
+        <h3>Network watch</h3>
+        <p>ARP and ping sweeps of the networks you choose: who is up, with MAC, vendor and name, the history of every address, a notice when a new device appears, and which hosts are already in the inventory.</p>
+        <span class="tag">WatchYourLAN-style</span>
       </article>
     </div>
   </div>
@@ -158,7 +164,7 @@
   <div class="wrap">
     <span class="kicker">Screenshots</span>
     <h2>See it before you run it.</h2>
-    <p class="sub">Taken on a demonstration installation with sample hosts and real agents; nothing comes from a real infrastructure. The in-app Guide and the wiki show all 52 screens, chapter by chapter.</p>
+    <p class="sub">Taken on a demonstration installation with sample hosts and real agents; nothing comes from a real infrastructure. The in-app Guide and the wiki show all 53 screens, chapter by chapter.</p>
     <div class="grid c2 shots">
       <figure class="shot"><a href="assets/shots/dashboard.png"><img src="assets/shots/dashboard.png" alt="Dashboard: Fleet health at a glance, with the host cards ordered by name, load or by hand, and a compact view." width="1440" height="900" loading="lazy"></a><figcaption><b>Dashboard</b> Fleet health at a glance: nodes, open problems, trends, refreshed every 10 seconds.</figcaption></figure>
       <figure class="shot"><a href="assets/shots/node-telemetry.png"><img src="assets/shots/node-telemetry.png" alt="Telemetry: Per-node charts from the agent, with short ranges that follow every sample." width="1440" height="900" loading="lazy"></a><figcaption><b>Telemetry</b> Per-node charts from the agent, with short ranges that follow every sample.</figcaption></figure>
@@ -178,7 +184,7 @@
     <h2>A manual in the app, the same one on GitHub.</h2>
     <p class="sub">Every feature is explained step by step, with the permission it needs and screenshots. Pick the entry point that suits you.</p>
     <div class="grid c3">
-      <article class="card"><h3>In-app Guide</h3><p>Open <b>Help &rarr; Guide</b> in the console (or press Ctrl+K and type "guide"): 23 chapters in menu order, searchable, with a contents panel that stays in place while you read.</p><span class="tag">Always matches your version</span></article>
+      <article class="card"><h3>In-app Guide</h3><p>Open <b>Help &rarr; Guide</b> in the console (or press Ctrl+K and type "guide"): 25 chapters in menu order, searchable, with a contents panel that stays in place while you read.</p><span class="tag">Always matches your version</span></article>
       <article class="card"><h3>GitHub wiki</h3><p>The same chapters as wiki pages, generated from the Guide so they never drift. Read them without installing anything.</p><span class="tag"><a href="https://github.com/lordraw77/janus-ops/wiki">Open the wiki &rarr;</a></span></article>
       <article class="card"><h3>Reference</h3><p>README and quick start, changelog, AI providers, OpenBao, sizing, agent releases, and the roadmap with acceptance criteria.</p><span class="tag"><a href="https://github.com/lordraw77/janus-ops#readme">README &rarr;</a> · <a href="https://github.com/lordraw77/janus-ops/blob/main/CHANGELOG.md">Changelog &rarr;</a></span></article>
     </div>
@@ -214,8 +220,8 @@
     <span class="kicker">Security</span>
     <h2>Secrets stay on the server. Actions stay attributable.</h2>
     <div class="grid c2" style="margin-top:28px">
-      <div class="card"><h3>Encrypted vault</h3><p>Envelope encryption with AES-256-GCM, one key per secret. Secrets are write-only: no page or API returns them and they never reach the audit log. The one exception is a Show button for users you grant a dedicated permission: it opens the secret for 30 seconds and records every view first. The master key or the secrets themselves can live in an external manager such as OpenBao or HashiCorp Vault.</p></div>
-      <div class="card"><h3>Identity and access</h3><p>LDAP-backed sign-in (lldap included, or your own AD/LDAP), optional TOTP, a break-glass account, and RBAC with Admin, Operator and Auditor roles plus custom roles and per-node scope.</p></div>
+      <div class="card"><h3>Encrypted vault</h3><p>Envelope encryption with AES-256-GCM, one key per secret. Secrets are write-only: no page or API returns them and they never reach the audit log. The one exception is a Show button for users you grant a dedicated permission: it opens the secret for 30 seconds and records every view first. The master key or the secrets themselves can live in an external manager such as OpenBao or HashiCorp Vault, and a credential can point at a secret another team already keeps there.</p></div>
+      <div class="card"><h3>Identity and access</h3><p>LDAP-backed sign-in (lldap included, or your own AD/LDAP), OpenID Connect single sign-on, optional TOTP, a break-glass account, and RBAC with Admin, Operator and Auditor roles plus custom roles and per-node scope.</p></div>
       <div class="card"><h3>Immutable audit trail</h3><p>Every sign-in, change, shell, restart, playbook and AI action plan is attributed and chained by hash, so tampering is detectable.</p></div>
       <div class="card"><h3>Human in the loop</h3><p>The AI Copilot is read-only by default, never sees vault secrets and never runs destructive actions on its own. Plans wait for approval from someone with the right permission.</p></div>
     </div>
@@ -230,10 +236,13 @@
 <pre><span class="c"># from a clone of the repository</span>
 <span class="p">$</span> git clone https://github.com/lordraw77/janus-ops && cd janus-ops
 <span class="p">$</span> make env          <span class="c"># creates deploy/.env with random secrets</span>
+<span class="p">$</span> make configure    <span class="c"># optional: terminal menu for domain, TLS, LDAP/SSO, services</span>
 <span class="p">$</span> make docker/run   <span class="c"># builds the image and starts the stack</span>
 
 <span class="c"># then open https://localhost/ and sign in as janus-admin</span>
 <span class="c"># (the initial password is JANUS_ADMIN_PASSWORD in deploy/.env)</span></pre>
+    <h3 style="margin-top:28px">Configure it from a terminal menu</h3>
+    <p class="sub"><code>scripts/configure.sh</code> walks through the address and TLS certificate, the image version, the included or an external directory, single sign-on, the optional services (SNMP traps, LAN watch, remote desktop, OpenBao), agents and the AI endpoint. It writes <code>deploy/.env</code>, generates the missing secrets, keeps the existing ones, saves a backup and checks the result with <code>docker compose config</code>. It uses <code>whiptail</code> or <code>dialog</code>, or plain prompts without them.</p>
     <p class="sub" style="margin-top:20px">Prefer the published image? See the <a href="https://hub.docker.com/r/lordraw/janus-ops">Docker Hub overview</a>, or read the <a href="https://github.com/lordraw77/janus-ops#quick-start">full guide</a> on GitHub.</p>
   </div>
 </section>
@@ -249,7 +258,10 @@
       <div class="item"><span class="pill done">DONE</span><span>Windows agent, AI providers with fallback routes, MCP tools for the Copilot, Operate chat, archive with retention (release 0.10)</span></div>
       <div class="item"><span class="pill done">DONE</span><span>SNMP v2c traps with MIB names, SNMP templates from the UI, configuration export and import, credential reveal with its own permission, the Copilot knows where a VM runs (release 0.13)</span></div>
       <div class="item"><span class="pill done">DONE</span><span>Workflow management steps (service, container, process, Proxmox guest, HTTP and port checks, wait, retries), the in-app Guide with 52 screenshots, a GitHub wiki generated from it, and this site's screenshots and documentation sections, dashboard cards by name, load or by hand with a compact view (release 0.14)</span></div>
-      <div class="item"><span class="pill next">NEXT</span><span>Remote desktop in the browser, OIDC sign-in, SNMPv3 traps, credentials by reference</span></div>
+      <div class="item"><span class="pill done">DONE</span><span>Network watch and compose profiles, Proxmox VM deploy with cloud-init, SNMPv3 traps and trap forwarding, CSV import of nodes (releases 0.15 to 0.17)</span></div>
+      <div class="item"><span class="pill done">DONE</span><span>Remote desktop and graphical console in the browser, credentials by reference, GitOps over SSH, VM and Docker probes, capacity forecast, alert-triggered workflows, Telegram approvals (release 0.19)</span></div>
+      <div class="item"><span class="pill done">DONE</span><span>OpenID Connect single sign-on (release 0.20)</span></div>
+      <div class="item"><span class="pill next">NEXT</span><span>Verification against real hardware and services: SNMP on a NAS or UPS, GitOps on a real node, cloud-init on a real VM, configuration import into an empty installation</span></div>
     </div>
     <p class="sub" style="margin-top:24px"><a href="https://github.com/lordraw77/janus-ops/blob/main/docs/PLAN.md">Read the plan and roadmap →</a></p>
   </div>

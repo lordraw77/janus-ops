@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased (migration 0053)
+
+**Added**
+- **Configuration menu in the terminal**: `scripts/configure.sh` (`make configure`) writes `deploy/.env` (address and TLS,
+  version, internal or external directory, OIDC, compose profiles and overlays, secret manager, agents, AI), keeps
+  existing secrets, saves a backup and checks the result with `docker compose config`. `make docker/*` now also uses
+  the overlays listed in `COMPOSE_FILE`.
+- **SCP sources for Ansible** (`scp://[user@]host[:port]/dir`), next to SFTP, for servers that have no SFTP subsystem
+  (routers, appliances, minimal images). SSH key or password from the vault, host key pinned on the first sync, same size
+  and count limits (the download is stopped while it runs if it passes them). The remote side follows its own symbolic
+  links: use a directory you trust.
+- `scripts/agent-e2e.sh` (`make agent/e2e`): AC-04 test of the agent bootstrap on virtual hosts in Docker (Debian, Rocky,
+  amd64 and arm64 under qemu).
+
+**Fixed**
+- `deploy/.env.example` still set `JANUS_VERSION=0.17.1`: a new installation from the published image got that version.
+- The Docker Hub quick start did not download `caddy-entrypoint.sh`, which `compose.yaml` mounts.
+
 ## 0.20.0 — 2026-12-07 (migration 0052)
 
 **Added**

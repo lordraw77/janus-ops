@@ -9,7 +9,10 @@ IMAGE     ?= lordraw/janus-ops
 # with COMPOSE_PROFILES in deploy/.env. COMPOSE_EXTRA adds override files that change the app itself:
 #   make docker/run COMPOSE_EXTRA="-f deploy/compose.release.yaml -f deploy/compose.mcp.yaml"
 COMPOSE_EXTRA ?=
-COMPOSE   := docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml $(COMPOSE_EXTRA) --env-file deploy/.env
+# Overlays chosen with `make configure` (COMPOSE_FILE in deploy/.env): the -f options below would hide them
+COMPOSE_CHOSEN := $(filter-out compose.yaml compose.build.yaml,$(subst :, ,$(shell sed -n 's/^COMPOSE_FILE=//p' deploy/.env 2>/dev/null)))
+COMPOSE   := docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml \
+  $(foreach f,$(COMPOSE_CHOSEN),-f $(if $(filter /%,$(f)),$(f),deploy/$(f))) $(COMPOSE_EXTRA) --env-file deploy/.env
 
 .PHONY: help
 help: ## Show this help
@@ -61,6 +64,10 @@ agent/sign: agent/build ## Build the agent and sign agent/dist with secrets/rele
 	mkdir -p agent/release && cp agent/dist/*.sig agent/release/
 	@echo "signatures copied to agent/release/: commit them (they are public) and release"
 
+.PHONY: agent/e2e
+agent/e2e: ## AC-04: bootstrap the agent on Debian and Rocky containers (amd64 and arm64 under qemu)
+	scripts/agent-e2e.sh
+
 .PHONY: test/integration
 test/integration: ## Integration tests against a throwaway TimescaleDB container
 	scripts/integration-test.sh
@@ -77,6 +84,10 @@ run/ui: ## Next.js dev server on :3000, proxying /api to the local backend
 .PHONY: env
 env: ## Create deploy/.env with random secrets (never overwrites)
 	scripts/gen-env.sh
+
+.PHONY: configure
+configure: ## Terminal UI that writes deploy/.env (domain, TLS, LDAP/OIDC, optional services)
+	scripts/configure.sh
 
 deploy/.env:
 	@echo "deploy/.env missing: run 'make env' first" >&2; exit 1

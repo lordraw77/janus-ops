@@ -58,6 +58,7 @@ Requirements: Docker with Compose v2, `make`, a Linux host. From a clone of this
 
 ```bash
 make env          # creates deploy/.env with random secrets; on upgrades adds only new ones
+make configure    # optional: terminal menu that writes the rest of deploy/.env
 make docker/run   # builds the image and starts proxy, app, setup, TimescaleDB, lldap
 ```
 
@@ -71,6 +72,17 @@ curl -k https://localhost/api/v1/ready
 Stop with `make docker/stop`; data volumes are kept. All variables are documented in
 [deploy/.env.example](deploy/.env.example). To run the published image without cloning the
 repository, see the [Docker Hub overview](docs/dockerhub/OVERVIEW.md).
+
+### Configure with the terminal menu
+
+[scripts/configure.sh](scripts/configure.sh) (`make configure`) asks for the address and TLS, the image
+version, the directory (included lldap or your LDAP / AD), single sign-on, the optional services
+(compose profiles), the secret manager, agents and the AI endpoint. It writes `deploy/.env`, including
+`COMPOSE_FILE` and `COMPOSE_PROFILES`, so that `cd deploy && docker compose up -d` starts what you
+chose (`make docker/run` reads the overlays too). It starts nothing itself. On an existing `.env` the
+current values are the defaults, secrets are never regenerated, unknown lines are kept and the previous
+file is saved as `.env.bak-<date>`. It needs bash 4+, and uses `whiptail` or `dialog` when present
+(`--text` for plain prompts, `--dir` for a copy of `deploy/`).
 
 ### First sign-in
 

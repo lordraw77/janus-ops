@@ -86,6 +86,7 @@ mkdir janus-ops && cd janus-ops
 base=https://raw.githubusercontent.com/lordraw77/janus-ops/main/deploy
 curl -fsSLO "$base/compose.yaml"
 curl -fsSLO "$base/Caddyfile"
+curl -fsSLO "$base/caddy-entrypoint.sh"
 curl -fsSL -o .env "$base/.env.example"
 
 # Fill the required secrets with random hex values
@@ -99,6 +100,16 @@ chmod 600 .env
 
 docker compose up -d --wait
 ```
+
+Instead of editing `.env` by hand you can use the terminal menu, which asks for the domain, TLS, directory,
+single sign-on and optional services, and generates the missing secrets:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/lordraw77/janus-ops/main/scripts/configure.sh
+bash configure.sh      # in the folder with compose.yaml
+```
+
+(For the choices that need an overlay file or the `openbao` profile, download those files from `deploy/` too.)
 
 Open **https://localhost/**. By default Caddy issues the certificate from its own local CA
 (`JANUS_TLS=internal`), so the browser warns about it until you trust that CA or set a real
