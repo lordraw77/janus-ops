@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.22.0 — 2026-12-23
+
+**Added**
+- SSH bastion: **download a recorded session** as text, JSON (each line with its time) or asciicast, from Recorded
+  sessions, the Archive and the replay window. Downloads are written to the audit log (`ssh.recording_downloaded`).
+  Also `GET /api/v1/terminal/sessions/{id}/recording?format=txt|json|cast`.
+- **Tags**: the host form and Discovery show the existing tags to click, and a field for a new one.
+
+**Changed**
+- Containers: updating one container has a labelled **Update** button, and the **update** badge found by a check is a
+  button too.
+
+**Fixed**
+- Containers: **Update all** with the filter *No stack* also recreated the containers of the stacks.
+
 ## 0.21.2 — 2026-12-22
 
 **Changed**

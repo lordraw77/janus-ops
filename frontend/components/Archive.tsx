@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { Bubble } from "@/components/Operate";
+import { RecordingDownload } from "@/components/RecordingDownload";
 import { Player } from "@/components/SessionPlayer";
 import { SortTh } from "@/components/SortTh";
 import { Alert, Button, Card, Field, Modal, Select, TextInput } from "@/components/ui";
@@ -373,6 +374,7 @@ function ArchiveList({ kind }: { kind: Kind }) {
                   <td className={`whitespace-nowrap py-2 pr-3 ${it.keep ? "text-ok" : "text-fg-secondary"}`}>{whenExpires(it)}</td>
                   <td className="space-x-1 whitespace-nowrap py-2 text-right">
                     {rec?.recorded && <Button onClick={() => setPlaying(rec.id)}>Replay</Button>}
+                    {rec?.recorded && <RecordingDownload sessionId={rec.id} />}
                     {rec && !rec.recorded && <span className="text-fg-muted">no recording file</span>}
                     {chat && <Button onClick={() => setViewing(chat.id)}>View</Button>}
                     {manage && <Button onClick={() => void bulk(it.keep ? "unkeep" : "keep", [it.id])}>{it.keep ? "Unkeep" : "Keep"}</Button>}

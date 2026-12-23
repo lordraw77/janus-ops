@@ -102,7 +102,7 @@ export const GUIDE: GuideSection[] = [
         items: [
           "Press **New node**, give it a **name** and an **IP address or FQDN**, and choose its **environment**.",
           "Optionally set **Depends on (parent)**: when the parent (a switch, a hypervisor) is down, its children are shown as unreachable and do not notify.",
-          "Add **tags** (free words, comma-separated) and tick the **groups** it belongs to.",
+          "Add **tags** (free words: click the ones already in use, or type a new one and press Enter) and tick the **groups** it belongs to.",
           "Tick the **capabilities** that apply. A capability that logs in needs a credential of the right kind: **SSH target** (port, user, jump host), **Janus agent**, **Proxmox node**, **Docker host** (via the agent or over SSH) and **SNMP device** (v2c or v3).",
           "Optionally add **services** the host runs (a database, a web server) that Janus-Ops reads over the network.",
         ],
@@ -550,7 +550,7 @@ export const GUIDE: GuideSection[] = [
         items: [
           "**Host keys are pinned on first use.** The server key is fetched before authenticating and stored; if it changes later the connection is refused and no credential is sent until someone resets the pin in **Host keys**.",
           "**Broadcast** types into several terminals at once; the ones that receive your keystrokes are highlighted.",
-          "**Sessions are recorded** (output only) and can be replayed from **Recorded sessions**. Everyone sees their own; users with `audit.read` see them all.",
+          "**Sessions are recorded** (output only) and can be replayed from **Recorded sessions**. Everyone sees their own; users with `audit.read` see them all. **Download…** saves a session as plain text, JSON (one entry per line shown, with its time) or asciicast (`.cast`, the exact record).",
           "Terminals close after 30 minutes without input, and as soon as your Janus-Ops session ends.",
         ],
       },

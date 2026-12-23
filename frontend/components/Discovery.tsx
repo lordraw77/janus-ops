@@ -3,6 +3,7 @@
 import { Play, Plus, Radar, Trash2 } from "lucide-react";
 import { type FormEvent, useMemo, useState } from "react";
 
+import { TagPicker } from "@/components/TagPicker";
 import { Alert, Button, Card, Field, Modal, TextInput } from "@/components/ui";
 import { api, message, useResource } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -177,7 +178,7 @@ function ImportDialog({
   const [credential, setCredential] = useState("");
   const [environment, setEnvironment] = useState("");
   const [username, setUsername] = useState("");
-  const [tags, setTags] = useState("");
+  const [tags, setTags] = useState<string[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -194,7 +195,7 @@ function ImportDialog({
         credential_id: credential,
         environment: environment || environments[0],
         username: username.trim() || null,
-        tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
+        tags,
         groups: picked,
       },
     });
@@ -242,9 +243,7 @@ function ImportDialog({
             <TextInput value={username} onChange={(e) => setUsername(e.target.value)} className="font-mono" />
           </Field>
         </div>
-        <Field label="Tags" hint="Comma-separated">
-          <TextInput value={tags} onChange={(e) => setTags(e.target.value)} className="font-mono" />
-        </Field>
+        <TagPicker value={tags} onChange={setTags} />
         {groups.length > 0 && (
           <Field label="Groups">
             <div className="flex flex-wrap gap-2">

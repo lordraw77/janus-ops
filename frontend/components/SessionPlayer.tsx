@@ -5,6 +5,7 @@ import "@xterm/xterm/css/xterm.css";
 import { RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { RecordingDownload } from "@/components/RecordingDownload";
 import { monoFont, TERMINAL_THEME } from "@/components/TerminalView";
 import { Alert, Button, Modal } from "@/components/ui";
 import { message } from "@/lib/api";
@@ -80,6 +81,9 @@ export function Player({ sessionId, onClose }: { sessionId: string; onClose: () 
           <Button onClick={() => setRun((r) => r + 1)}>
             <RotateCcw className="h-3 w-3" aria-hidden /> Restart
           </Button>
+          <span className="ml-auto">
+            <RecordingDownload sessionId={sessionId} />
+          </span>
         </div>
         <div ref={box} className="max-h-[60vh] overflow-auto rounded border border-line bg-canvas p-1" />
       </div>

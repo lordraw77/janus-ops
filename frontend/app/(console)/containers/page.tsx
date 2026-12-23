@@ -421,10 +421,16 @@ function ContainerRow({
       <td className="px-2 py-2 text-fg-secondary" title={c.image}>
         <div className="flex max-w-52 items-center gap-1.5">
           <span className="min-w-0 truncate">{c.image}</span>
-          {upd === "update_available" && (
-            <span className="shrink-0 rounded border border-warn/40 bg-warn/15 px-1 py-0.5 font-semibold text-warn">
-              update
-            </span>
+          {upd === "update_available" && manage && (
+            <button
+              type="button"
+              onClick={() => onAct("update")}
+              disabled={busy}
+              title={`Update only ${c.name} (pull image and recreate)`}
+              className="inline-flex shrink-0 items-center gap-1 rounded border border-warn/40 bg-warn/15 px-1 py-0.5 font-semibold text-warn hover:bg-warn/30 disabled:opacity-50"
+            >
+              <CloudDownload className="h-3 w-3" aria-hidden /> update
+            </button>
           )}
           {upd === "up_to_date" && (
             <span className="shrink-0 text-ok" title="Image is up to date">
@@ -576,13 +582,15 @@ function ContainerRow({
             </IconButton>
           )}
           {manage && (
-            <IconButton
-              title={`Update ${c.name} (pull image and recreate)`}
+            <button
+              type="button"
+              title={`Update only ${c.name} (pull image and recreate)`}
               onClick={() => onAct("update")}
               disabled={busy}
+              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-semibold disabled:opacity-50 ${upd === "update_available" ? "border-warn/40 text-warn" : "border-line text-fg-secondary hover:border-primary"}`}
             >
-              <CloudDownload className="h-3.5 w-3.5" aria-hidden />
-            </IconButton>
+              <CloudDownload className="h-3.5 w-3.5" aria-hidden /> Update
+            </button>
           )}
           {manage && running && (
             <>
@@ -788,7 +796,7 @@ function HostView({ host }: { host: Host }) {
 
   async function updateAll() {
     const targets = (containers.data ?? []).filter(
-      (c) => !stackFilter || stackFilter === "~" ? true : c.project === stackFilter,
+      (c) => !stackFilter || (stackFilter === "~" ? !c.project : c.project === stackFilter),
     );
     if (
       !window.confirm(

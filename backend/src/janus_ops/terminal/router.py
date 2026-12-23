@@ -12,6 +12,7 @@ WebSocket protocol on /api/v1/terminal/ws?node_id=&cols=&rows=
 import asyncio
 import json
 import logging
+import re
 import time
 import uuid
 from datetime import UTC, datetime
@@ -20,7 +21,7 @@ from urllib.parse import urlsplit
 
 import asyncssh
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, WebSocket
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import text
 from starlette.websockets import WebSocketDisconnect, WebSocketState
@@ -32,6 +33,7 @@ from janus_ops.agents import pty as agent_pty
 from janus_ops.auth import sessions
 from janus_ops.auth.deps import current_session, require_permission
 from janus_ops.auth.sessions import Session
+from janus_ops.terminal import export
 from janus_ops.terminal.connector import ConnectError, Opened, Target, open_connection
 from janus_ops.terminal.recorder import Recorder, recording_path
 from janus_ops.terminal.snippets import keystrokes, visible
@@ -475,11 +477,19 @@ async def get_recording(
     session_id: uuid.UUID,
     request: Request,
     session: Annotated[Session, Depends(current_session)],
-) -> FileResponse:
+    format: Literal["cast", "txt", "json"] = "cast",
+    download: bool = False,
+) -> Response:
+    """The recording as asciicast (what the player reads), plain text or JSON lines."""
     async with request.app.state.engine.connect() as conn:
         found = (
             await conn.execute(
-                text("SELECT user_id, node_id FROM terminal_session WHERE id = :id"),
+                text(
+                    "SELECT t.user_id, t.node_id, u.username, t.node_name, t.target,"
+                    " t.remote_user, t.started_at, t.ended_at, t.end_reason"
+                    " FROM terminal_session t LEFT JOIN app_user u ON u.id = t.user_id"
+                    " WHERE t.id = :id"
+                ),
                 {"id": session_id},
             )
         ).first()
@@ -500,8 +510,41 @@ async def get_recording(
     path = recording_path(directory, str(session_id)) if directory else None
     if path is None:
         raise HTTPException(404, "no_recording")
-    await record(request, session, "ssh.recording_viewed", "terminal_session", str(session_id))
-    return FileResponse(path, media_type="application/x-asciicast")
+    saved = download or format != "cast"
+    await record(
+        request,
+        session,
+        "ssh.recording_downloaded" if saved else "ssh.recording_viewed",
+        "terminal_session",
+        str(session_id),
+        {"format": format} if saved else None,
+    )
+    node = re.sub(r"[^A-Za-z0-9._-]+", "_", found.node_name or "session")[:64]
+    filename = f"{node}_{found.started_at:%Y%m%d-%H%M%S}_{str(session_id)[:8]}.{format}"
+    attachment = {"Content-Disposition": f'attachment; filename="{filename}"'}
+    if format == "cast":
+        return FileResponse(
+            path, media_type="application/x-asciicast", headers=attachment if saved else None
+        )
+    meta = {
+        "id": str(session_id),
+        "user": found.username,
+        "node": found.node_name,
+        "target": found.target,
+        "remote_user": found.remote_user,
+        "started_at": found.started_at.isoformat(),
+        "ended_at": found.ended_at.isoformat() if found.ended_at else None,
+        "end_reason": found.end_reason,
+    }
+    if format == "txt":
+        return StreamingResponse(
+            export.as_text(path, meta),
+            media_type="text/plain; charset=utf-8",
+            headers=attachment,
+        )
+    return StreamingResponse(
+        export.as_json(path, meta), media_type="application/json", headers=attachment
+    )
 
 
 # ---------------------------------------------------------------- pinned host keys

@@ -8,6 +8,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useMemo, useRef, useState } from "react";
 
 import { FileBrowser } from "@/components/FileBrowser";
+import { RecordingDownload } from "@/components/RecordingDownload";
 import { Player } from "@/components/SessionPlayer";
 import { type Snippet, SnippetLibrary } from "@/components/Snippets";
 import {
@@ -436,11 +437,14 @@ function Sessions() {
                   <td className="py-2 pr-3 font-mono">{s.remote_user}</td>
                   <td className="py-2 pr-3">{duration(s)}</td>
                   <td className="py-2 pr-3 text-fg-secondary">{s.end_reason ? REASONS[s.end_reason] ?? s.end_reason : ""}</td>
-                  <td className="py-2 text-right">
+                  <td className="space-x-1 whitespace-nowrap py-2 text-right">
                     {s.recorded && (
-                      <Button onClick={() => setPlaying(s.id)}>
-                        <Play className="h-3 w-3" aria-hidden /> Replay
-                      </Button>
+                      <>
+                        <Button onClick={() => setPlaying(s.id)}>
+                          <Play className="h-3 w-3" aria-hidden /> Replay
+                        </Button>
+                        <RecordingDownload sessionId={s.id} />
+                      </>
                     )}
                   </td>
                 </tr>

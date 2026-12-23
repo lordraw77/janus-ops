@@ -14,6 +14,7 @@ import {
   servicesFrom,
   servicesPayload,
 } from "@/components/ServicesEditor";
+import { TagPicker } from "@/components/TagPicker";
 import { Alert, Button, Card, Field, Modal, TextInput } from "@/components/ui";
 import { api, message, useResource } from "@/lib/api";
 import { SortTh } from "@/components/SortTh";
@@ -125,7 +126,7 @@ function NodeDialog({
   const [environment, setEnvironment] = useState<string>(node?.environment ?? "");
   const [parent, setParent] = useState(node?.parent?.id ?? "");
   const [description, setDescription] = useState(node?.description ?? "");
-  const [tags, setTags] = useState((node?.tags ?? []).join(", "));
+  const [tags, setTags] = useState<string[]>(node?.tags ?? []);
   const [picked, setPicked] = useState<string[]>(node?.groups ?? []);
   const [caps, setCaps] = useState(() => initialCaps(node));
   const serviceTypes = useResource<ServiceType[]>("/service-types");
@@ -152,7 +153,7 @@ function NodeDialog({
       environment: environment || environmentNames[0],
       parent_id: parent || null,
       description: description.trim() || null,
-      tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
+      tags,
       groups: picked,
       capabilities: (Object.keys(caps) as CapabilityKind[]).filter((k) => caps[k].on).map((k) => toPayload(k, caps[k])),
       services: servicesPayload(services, serviceTypes.data ?? []),
@@ -198,9 +199,7 @@ function NodeDialog({
         <Field label="Description">
           <TextInput value={description} onChange={(e) => setDescription(e.target.value)} />
         </Field>
-        <Field label="Tags" hint="Comma-separated, e.g. web, nginx">
-          <TextInput value={tags} onChange={(e) => setTags(e.target.value)} className="font-mono" />
-        </Field>
+        <TagPicker value={tags} onChange={setTags} />
         {groups.length > 0 && (
           <Field label="Groups">
             <div className="flex flex-wrap gap-3">

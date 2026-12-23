@@ -185,6 +185,14 @@ def test_terminal_session_end_to_end(
         events = [json.loads(line) for line in lines[1:]]
         assert any(e[1] == "o" and "echo:hello" in e[2] for e in events)
         assert [e[2] for e in events if e[1] == "r"] == ["120x40"]
+        url = f"/api/v1/terminal/sessions/{session_id}/recording"
+        txt = c.get(url, params={"format": "txt"})
+        assert txt.status_code == 200 and "echo:hello" in txt.text
+        assert txt.headers["content-disposition"].endswith('.txt"')
+        data = c.get(url, params={"format": "json"}).json()
+        assert data["session"]["user"] == "bob" and data["session"]["cols"] == 100
+        assert any("echo:hello" in line["text"] for line in data["lines"])
+        assert c.get(url, params={"format": "pdf"}).status_code == 422
         assert oct((recordings / f"{session_id}.cast").stat().st_mode & 0o777) == "0o600"
 
 
