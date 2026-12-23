@@ -47,6 +47,7 @@ from janus_ops.monitoring import (
     snmp_oids,
     snmp_trap,
     snmp_trap_router,
+    syslog_router,
     template_discovery,
     templates,
 )
@@ -271,6 +272,7 @@ def create_app(
         snmp_oids.router,
         config_router.router,
         snmp_trap_router.router,
+        syslog_router.router,
         fritz_router.router,
         discovery.router,
         lan.router,

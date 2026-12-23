@@ -336,18 +336,20 @@ s_oidc() {
 }
 
 s_services() {
-  local p_snmp=off p_lan=off p_bao=off p_rdp=off
+  local p_snmp=off p_syslog=off p_lan=off p_bao=off p_rdp=off
   has COMPOSE_PROFILES , snmp-traps && p_snmp=on
+  has COMPOSE_PROFILES , syslog && p_syslog=on
   has COMPOSE_PROFILES , lan-watch && p_lan=on
   has COMPOSE_PROFILES , openbao && p_bao=on
   has COMPOSE_PROFILES , rdp && p_rdp=on
   checklist "Optional services (space to select)." \
     snmp-traps "SNMP trap receiver (UDP 162)" "$p_snmp" \
+    syslog "Syslog receiver (514 UDP and TCP)" "$p_syslog" \
     lan-watch "LAN scanner on the host network" "$p_lan" \
     rdp "Remote desktop in the browser (guacd)" "$p_rdp" \
     openbao "OpenBao secret manager in the stack" "$p_bao" || return 0
   local chosen=" $REPLY " p
-  for p in snmp-traps lan-watch rdp openbao; do
+  for p in snmp-traps syslog lan-watch rdp openbao; do
     if [[ "$chosen" == *" $p "* ]]; then profile "$p" y; else profile "$p" n; fi
   done
 
@@ -359,6 +361,9 @@ s_services() {
     [ -n "$REPLY$(get JANUS_SNMP_TRAP_V3_USERS)" ] ||
       msg "Warning: with no community and no SNMPv3 user the receiver will not start."
     ask_port JANUS_SNMP_TRAP_HOST_PORT "Host UDP port for traps." 162 || return 0
+  fi
+  if has COMPOSE_PROFILES , syslog; then
+    ask_port JANUS_SYSLOG_HOST_PORT "Host port for syslog (UDP and TCP)." 514 || return 0
   fi
   if has COMPOSE_PROFILES , lan-watch; then
     ask_port JANUS_LAN_DB_PORT "Host loopback port of the database relay used by the scanner.\nChange it if 5432 is taken." 5432 || return 0
@@ -426,9 +431,9 @@ s_ai() {
   yesno "Set the AI Copilot endpoint here?" "$on" || return 0
   if [ "$REPLY" = y ]; then
     while :; do
-      ask JANUS_AI_BASE_URL "OpenAI-compatible endpoint (https://...)." "" || return 0
-      [[ "${VAL[JANUS_AI_BASE_URL]}" == https://?* ]] && break
-      msg "The endpoint must start with https://"
+      ask JANUS_AI_BASE_URL "OpenAI-compatible endpoint (http:// or https://...)." "" || return 0
+      [[ "${VAL[JANUS_AI_BASE_URL]}" =~ ^https?://. ]] && break
+      msg "The endpoint must start with http:// or https://"
     done
     ask JANUS_AI_MODEL "Model name." "" || return 0
     ask_secret JANUS_AI_API_KEY "API key (if the endpoint needs one)." || return 0

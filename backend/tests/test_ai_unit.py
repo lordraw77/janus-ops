@@ -105,9 +105,12 @@ def test_ai_is_disabled_without_endpoint_and_model() -> None:
     assert llm.enabled(make_settings(ai_base_url="https://llm.lan/v1", ai_model="m"))
 
 
-def test_endpoint_must_use_https() -> None:
+def test_endpoint_must_be_http_or_https() -> None:
     with pytest.raises(ValidationError):
-        make_settings(ai_base_url="http://llm.lan/v1", ai_model="m")
+        make_settings(ai_base_url="ftp://llm.lan/v1", ai_model="m")
+    assert make_settings(ai_base_url="http://llm.lan:11435/v1").ai_base_url == (
+        "http://llm.lan:11435/v1"
+    )
     assert (
         make_settings(ai_base_url="https://llm.lan/v1/", ai_model="m").ai_base_url
         == "https://llm.lan/v1"

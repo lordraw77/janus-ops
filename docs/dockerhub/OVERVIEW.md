@@ -128,6 +128,7 @@ Optional pieces of `compose.yaml` are **profiles**: list the ones you want in `C
 |---|---|
 | `openbao` | An OpenBao with automatic unseal, as the home of the master key |
 | `snmp-traps` | The SNMP trap receiver, in its own container, publishing UDP 162 |
+| `syslog` | The syslog receiver (**Logs** page), in its own container, publishing 514 UDP and TCP |
 | `lan-watch` | The LAN scanner for Network watch, on the host network |
 
 Overrides that change the app itself, used with `-f compose.yaml -f <file>` (all in the same `deploy/` folder):
@@ -215,6 +216,12 @@ installation (`allow_exec`, `allow_pty`, `allow_docker`); the server cannot chan
 (`JANUS_AGENT_RELEASE_PUBLIC_KEY`) and distributes the signed binaries bundled in this image; the
 agent checks the signature, refuses a version that is not newer, and rolls back automatically if the
 new binary cannot connect. Roll an update out from **Inventory → Update agents**.
+
+### Syslog (optional)
+
+With `COMPOSE_PROFILES=syslog` a receiver on 514/udp and 514/tcp (RFC 3164 and 5424, no TLS) stores the messages of the
+hosts in the inventory, matched by source address, for `JANUS_SYSLOG_KEEP_DAYS` (30) days; the **Logs** page searches
+them. A host may send `JANUS_SYSLOG_RATE_PER_MIN` (3000) messages a minute. With rsyslog: `*.* @@janus.example:514`.
 
 ### SNMP traps and MIB names (optional)
 
@@ -414,6 +421,7 @@ Variables used by the Compose stack (`.env`):
 | `/api/v1/ansible/*` | Playbook sources, files, runs |
 | `/api/v1/workflows/*` | Workflows, runs, approvals; `/{id}/webhook` is the signed trigger (HMAC-SHA256) |
 | `/api/v1/gitops/*` | GitOps stacks; `/stacks/{id}/webhook` is the signed push trigger |
+| `/api/v1/syslog` · `/syslog/status` | Messages received by syslog, receiver status |
 | `/api/v1/snmp-traps` · `/snmp-mibs` | Received traps, receiver status, MIB files |
 | `/api/v1/config/export` · `/config/import` | Configuration export and import (preview with `dry_run`) |
 | `/api/v1/credentials/{id}/reveal` | Show a secret (`credentials.reveal`, audited) |

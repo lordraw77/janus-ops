@@ -181,7 +181,7 @@ def test_ai_settings_are_for_administrators_and_never_return_the_key() -> None:
     with signed_in("alice") as admin:
         r = admin.put(
             "/api/v1/ai/config/review",
-            json={"base_url": "http://insecure.lan/v1", "model": "m"},
+            json={"base_url": "ftp://insecure.lan/v1", "model": "m"},
         )
         assert r.status_code == 422 and r.json()["detail"] == "invalid_ai_url"
         r = admin.put(

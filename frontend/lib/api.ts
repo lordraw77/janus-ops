@@ -69,7 +69,7 @@ const MESSAGES: Record<string, string> = {
   cannot_disable_self: "You cannot disable your own account.",
   cannot_remove_own_admin: "You cannot remove the admin role from yourself.",
   ai_review_not_configured: "The second opinion is off: set JANUS_AI_REVIEW_MODEL (and, if it lives elsewhere, JANUS_AI_REVIEW_BASE_URL).",
-  invalid_ai_url: "The endpoint URL must start with https://.",
+  invalid_ai_url: "The endpoint URL must start with http:// or https://.",
   already_running: "This is already running.",
   node_removed: "The node no longer exists.",
   directory_read_only: "Users are managed in an external directory and cannot be changed here.",

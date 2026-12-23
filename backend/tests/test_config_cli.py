@@ -68,9 +68,14 @@ def test_cli_rejects_unknown_command() -> None:
 
 
 def test_schema_head_is_latest_migration() -> None:
-    assert schema_head() == "0053"
+    assert schema_head() == "0054"
 
 
 @pytest.mark.parametrize("value", ["", "   "])
 def test_empty_recordings_dir_disables_recording(value: str) -> None:
     assert make_settings(recordings_dir=value).recordings_dir is None
+
+
+@pytest.mark.parametrize(("value", "expected"), [("", None), ("  ", None), (" abc= ", "abc=")])
+def test_release_public_key_blank_is_unset(value: str, expected: str | None) -> None:
+    assert make_settings(agent_release_public_key=value).agent_release_public_key == expected

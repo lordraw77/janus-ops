@@ -319,6 +319,34 @@ export const GUIDE: GuideSection[] = [
     ],
   },
   {
+    id: "logs",
+    group: "Monitoring",
+    title: "Logs (syslog)",
+    summary: "Collect the syslog of your hosts and devices in one place and search it.",
+    needs: "`inventory.read`",
+    blocks: [
+      {
+        t: "p",
+        text: "The optional **syslog receiver** listens on **514/udp and 514/tcp** and keeps the messages of **inventory hosts**, matched by their source address (a host listed by name is resolved). Messages from other addresses are dropped and counted. The **Logs** page searches them by text, host, severity and time, and follows new ones while **Live** is on; a host page has a **Logs** button.",
+      },
+      { t: "h", text: "Turning on the receiver" },
+      {
+        t: "list",
+        ordered: true,
+        items: [
+          "Add `syslog` to `COMPOSE_PROFILES` in `deploy/.env` and start the stack again (`docker compose up -d`, or `make docker/run`).",
+          "On a Linux host with rsyslog, put `*.* @@janus.example:514` in `/etc/rsyslog.d/90-janus.conf` and restart rsyslog (`@@` is TCP, a single `@` is UDP). Use `*.info` to leave out debug messages.",
+          "On network devices, hypervisors and appliances, set this server, port 514, as the remote syslog server.",
+        ],
+      },
+      { t: "h", text: "Space and limits" },
+      {
+        t: "p",
+        text: "Messages are kept **30 days** (`JANUS_SYSLOG_KEEP_DAYS`) and compressed after two; the page shows the space they take. Each host is limited to `JANUS_SYSLOG_RATE_PER_MIN` messages a minute (3000), the rest are dropped and counted. Syslog is neither authenticated nor encrypted: use it on a trusted network. Everyone who may read the inventory can read the messages of the hosts in their scope.",
+      },
+    ],
+  },
+  {
     id: "traps",
     group: "Monitoring",
     title: "SNMP traps",

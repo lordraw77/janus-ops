@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, FolderOpen, RotateCw, ShieldOff, Terminal, Trash2 } from "lucide-react";
+import { Download, FolderOpen, RotateCw, ShieldOff, Terminal, Trash2, ScrollText } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { type FormEvent, Suspense, useEffect, useState } from "react";
@@ -562,6 +562,9 @@ function NodeView({ id }: { id: string }) {
         <span className="font-mono text-xs text-fg-muted">{a.address}</span>
         <EnvBadge env={a.environment} />
         <div className="ml-auto flex gap-2">
+          <Link href={`/logs/?node=${a.node_id}`} className="flex items-center gap-1 rounded border border-line bg-elevated px-2 py-1 text-xs text-fg-secondary hover:border-line-strong">
+            <ScrollText className="h-3 w-3" aria-hidden /> Logs
+          </Link>
           {a.has_ssh && can("ssh.connect") && (
             <Link href={`/terminal/?node=${a.node_id}`} className="flex items-center gap-1 rounded border border-line bg-elevated px-2 py-1 text-xs text-telemetry hover:border-line-strong">
               <Terminal className="h-3 w-3" aria-hidden /> Terminal

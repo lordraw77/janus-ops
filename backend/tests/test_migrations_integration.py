@@ -38,6 +38,7 @@ EXPECTED_TABLES = {
     "snmp_mib",
     "snmp_mib_object",
     "snmp_trap",
+    "syslog_message",
     "ai_config",
     "ai_diagnosis",
     "ai_iac",
@@ -192,7 +193,7 @@ def test_builtin_roles_seeded(migrated: None) -> None:
 
 def test_hypertables_and_policies(migrated: None) -> None:
     rows = run_sql("SELECT hypertable_name FROM timescaledb_information.hypertables")
-    assert {r[0] for r in rows} == {"metric_point", "check_result"}
+    assert {r[0] for r in rows} == {"metric_point", "check_result", "syslog_message"}
     jobs = run_sql(
         "SELECT hypertable_name, proc_name FROM timescaledb_information.jobs"
         " WHERE hypertable_name IS NOT NULL"
@@ -202,6 +203,8 @@ def test_hypertables_and_policies(migrated: None) -> None:
         ("metric_point", "policy_retention"),
         ("check_result", "policy_compression"),
         ("check_result", "policy_retention"),
+        # 0054: no retention policy, the syslog receiver drops the old chunks itself
+        ("syslog_message", "policy_compression"),
         # migration 0025: the metric aggregates
         ("metric_1m", "policy_refresh_continuous_aggregate"),
         ("metric_1m", "policy_retention"),

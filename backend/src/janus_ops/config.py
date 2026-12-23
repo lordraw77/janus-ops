@@ -110,7 +110,8 @@ class Settings(BaseSettings):
     ansible_mount_roots: str = Field(default="", max_length=4096)
 
     # --- AI Copilot (F7): an OpenAI-compatible endpoint, self-hosted outside the stack (A6).
-    # Unset = the Copilot is disabled. Only https:// endpoints are accepted (C10).
+    # Unset = the Copilot is disabled. http:// is accepted for endpoints on a trusted
+    # network: the data and the key then travel in clear text.
     ai_base_url: str | None = Field(default=None, max_length=2048)
     ai_model: str | None = Field(default=None, max_length=200)
     ai_api_key: SecretStr | None = None
@@ -165,6 +166,13 @@ class Settings(BaseSettings):
     # publishes it as 162/udp
     snmp_trap_port: int = Field(default=0, ge=0, le=65535, description="UDP port; 0 = off")
     snmp_trap_bind: str = "0.0.0.0"
+    # --- syslog receiver (compose profile syslog): UDP and TCP on the same port, off unless set
+    syslog_port: int = Field(default=0, ge=0, le=65535, description="0 = off")
+    syslog_bind: str = "0.0.0.0"
+    syslog_keep_days: int = Field(default=30, ge=1, le=3650)
+    syslog_rate_per_min: int = Field(
+        default=3000, ge=1, description="Messages a minute accepted from one node"
+    )
     snmp_trap_communities: SecretStr | None = Field(
         default=None, description="Comma-separated v2c communities accepted for traps"
     )
@@ -368,6 +376,12 @@ class Settings(BaseSettings):
             raise ValueError("must start with postgresql+asyncpg://")
         return value
 
+    @field_validator("agent_release_public_key", mode="before")
+    @classmethod
+    def _release_key_empty_is_unset(cls, value: object) -> object:
+        # compose passes "" for an unset variable: "not configured", not "not valid"
+        return (value.strip() or None) if isinstance(value, str) else value
+
     @field_validator("ai_api_key", "ai_review_api_key", mode="before")
     @classmethod
     def _empty_key_is_unset(cls, value: object) -> object:
@@ -376,11 +390,11 @@ class Settings(BaseSettings):
 
     @field_validator("ai_base_url", "ai_review_base_url")
     @classmethod
-    def _ai_url_https(cls, value: str | None) -> str | None:
+    def _ai_url(cls, value: str | None) -> str | None:
         if not value or not value.strip():
             return None  # empty = Copilot disabled
-        if not value.startswith("https://"):
-            raise ValueError("must start with https://")
+        if not value.startswith(("http://", "https://")):
+            raise ValueError("must start with http:// or https://")
         return value.rstrip("/")
 
     @field_validator("oidc_issuer", "oidc_redirect_url", "oidc_client_id", mode="before")

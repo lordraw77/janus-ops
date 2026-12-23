@@ -815,7 +815,7 @@ Common rules:
 | Item | Status | Verification |
 |---|---|---|
 | Migration `0014`: `ai_diagnosis` (model prompt and response, action plan in JSON); `ai.use`, `ai.approve` permissions for operator | ✅ | Upgrade and downgrade in the integration suite on TimescaleDB 2.32 |
-| OpenAI-compatible client (`/chat/completions`), https only, bearer key from `JANUS_AI_API_KEY` | ✅ | Unit tests with a fake transport (request, headers, stable error codes). **Tried against the real NVIDIA endpoint** (`nvidia/nemotron-3-ultra-550b-a55b`, 2026-11-18): a diagnosis of a real open problem came back with a summary and four read-only action proposals |
+| OpenAI-compatible client (`/chat/completions`), http or https, bearer key from `JANUS_AI_API_KEY` | ✅ | Unit tests with a fake transport (request, headers, stable error codes). **Tried against the real NVIDIA endpoint** (`nvidia/nemotron-3-ultra-550b-a55b`, 2026-11-18): a diagnosis of a real open problem came back with a summary and four read-only action proposals |
 | Read-only tools: inventory (without secrets), last-hour metrics, check history as a log, node audit | ✅ | Unit tests on redaction; no access to the vault. Container and journal logs not collected by the agent: not available |
 | Asynchronous diagnosis on an open problem, in scope; pending, done, error states | ✅ | Integration tests: Copilot off (503), permissions, decisions on the action plans |
 | Operational data encapsulated as data, not instructions; output never executed, only parsed (C10) | ✅ partial | Unit tests: a log cannot close the data block; effectiveness against the real model is not measured |

@@ -59,11 +59,11 @@ def _slot(value: str) -> Slot:
     return value
 
 
-def _https(value: str | None) -> str | None:
+def _url(value: str | None) -> str | None:
     if value is None or not value.strip():
         return None
     value = value.strip()
-    if not value.startswith("https://"):
+    if not value.startswith(("http://", "https://")):
         raise HTTPException(422, "invalid_ai_url")
     return value.rstrip("/")
 
@@ -234,7 +234,7 @@ async def put_config(slot: str, body: SlotIn, request: Request, session: Manager
         rows = await config_store.load_rows(conn)
         row = rows.get(name)
         row_id = row.id if row else config_store.new_row_id()
-        base_url = _https(body.base_url) if "base_url" in given else (row.base_url if row else None)
+        base_url = _url(body.base_url) if "base_url" in given else (row.base_url if row else None)
         model = (
             ((body.model or "").strip() or None)
             if "model" in given
@@ -342,7 +342,7 @@ async def list_models(
     """Ask the endpoint which models it offers; a typed-in URL or key is used without saving."""
     name = _slot(slot)
     settings = _slot_settings(
-        await _effective(request), name, _https(body.base_url), (body.api_key or "").strip() or None
+        await _effective(request), name, _url(body.base_url), (body.api_key or "").strip() or None
     )
     try:
         return {"models": await llm.list_models(settings)}

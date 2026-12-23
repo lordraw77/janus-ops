@@ -28,6 +28,7 @@ def _build_parser() -> argparse.ArgumentParser:
     sub.add_parser(
         "snmp-trap", help="run the SNMP trap receiver alone (compose profile snmp-traps)"
     )
+    sub.add_parser("syslog", help="run the syslog receiver (compose profile syslog)")
     sc = sub.add_parser(
         "secrets", help="where the master key lives: status, or move it between backends (FR-86)"
     )
@@ -274,6 +275,10 @@ async def _worker(command: str, settings: Any) -> int:
         from janus_ops.monitoring import snmp_trap
 
         return await snmp_trap.run_standalone(settings)
+    if command == "syslog":
+        from janus_ops.monitoring import syslog
+
+        return await syslog.run_standalone(settings)
 
     from janus_ops.db import create_engine
     from janus_ops.inventory import lan

@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased (migration 0054)
+
+**Added**
+- **Remote syslog** (compose profile `syslog`): a receiver on 514 UDP and TCP (RFC 3164 and 5424) for the hosts of the
+  inventory, and a **Logs** page to search them by text, host, severity and time, with live refresh. Messages are kept 30
+  days, compressed after two; each host is limited to 3000 a minute. No new component: they are stored in TimescaleDB.
+
+**Changed**
+- AI: the single endpoint (Settings → AI models & tools and `JANUS_AI_*_BASE_URL`) accepts `http://` too, as the AI
+  providers already did. With `http`, data and API key travel unencrypted.
+
+**Fixed**
+- AI settings: the browser no longer fills the model and API key fields with the console login.
+- An empty `JANUS_AGENT_RELEASE_PUBLIC_KEY` is reported as not configured instead of not valid.
+
 ## 0.22.0 — 2026-12-23
 
 **Added**

@@ -4,6 +4,7 @@
 # Optional pieces are PROFILES of this file: turn them on with COMPOSE_PROFILES in deploy/.env
 # (comma separated), or `docker compose --profile <name> ...`:
 #   snmp-traps   SNMP trap receiver (its own container, publishes UDP 162). Needs JANUS_SNMP_TRAP_COMMUNITIES and/or JANUS_SNMP_TRAP_V3_USERS.
+#   syslog       Syslog receiver (its own container, publishes 514 UDP and TCP): the Logs page.
 #   lan-watch    LAN scanner on the host network (ARP/ping sweeps for Network watch) and the loopback
 #                relay it uses to reach the database.
 #   openbao      An OpenBao that unseals itself, as master key or KV (docs/OPENBAO.md).
@@ -257,6 +258,35 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     # edge is not internal, so it can publish the port; backend reaches the database
+    networks: [edge, backend]
+
+  # ---------------------------------------------------------------- profile syslog
+  # Remote syslog (RFC 3164 / 5424) over UDP and TCP, in its own container. It listens on 1514 (no
+  # privileges) and the host publishes 514. Only messages from an inventory node (same address) are
+  # kept. No authentication, no TLS: for a trusted network.
+  syslog:
+    profiles: [syslog]
+    image: ${JANUS_IMAGE:-lordraw/janus-ops}:${JANUS_VERSION:-0.22.0}
+    command: ["syslog"]
+    restart: unless-stopped
+    environment:
+      JANUS_DATABASE_URL: postgresql+asyncpg://janus:${POSTGRES_PASSWORD:?run make env}@db:5432/janus
+      JANUS_LOG_LEVEL: ${JANUS_LOG_LEVEL:-INFO}
+      JANUS_SYSLOG_PORT: "1514"
+      JANUS_SYSLOG_KEEP_DAYS: ${JANUS_SYSLOG_KEEP_DAYS:-30}
+      JANUS_SYSLOG_RATE_PER_MIN: ${JANUS_SYSLOG_RATE_PER_MIN:-3000}
+    ports:
+      - "${JANUS_SYSLOG_HOST_PORT:-514}:1514/udp"
+      - "${JANUS_SYSLOG_HOST_PORT:-514}:1514/tcp"
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     networks: [edge, backend]
 
   # ---------------------------------------------------------------- profile lan-watch

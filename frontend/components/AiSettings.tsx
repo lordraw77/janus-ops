@@ -106,12 +106,12 @@ function SlotForm({
         <p className="text-xs text-fg-muted">{info.hint}</p>
       </div>
       {notice && <Alert kind={notice.kind}>{notice.text}</Alert>}
-      <Field label="Endpoint URL" hint="OpenAI-compatible, https only (for example https://api.groq.com/openai/v1)">
+      <Field label="Endpoint URL" hint="OpenAI-compatible, http or https (for example https://api.groq.com/openai/v1). With http, data and API key travel unencrypted.">
         <TextInput value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder={slot.slot === "review" ? "same as the main model" : "https://…/v1"} />
       </Field>
       <Field label="Model">
         <div className="flex gap-2">
-          <TextInput className="flex-1" value={model} onChange={(e) => setModel(e.target.value)} />
+          <TextInput className="flex-1" autoComplete="off" value={model} onChange={(e) => setModel(e.target.value)} />
           <Button type="button" disabled={busy} onClick={() => void listModels()}>
             List models
           </Button>
@@ -142,7 +142,7 @@ function SlotForm({
       >
         <TextInput
           type="password"
-          autoComplete="off"
+          autoComplete="new-password"
           value={key}
           disabled={!vault}
           placeholder={slot.key_set ? "leave empty to keep the current key" : ""}
