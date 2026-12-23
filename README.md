@@ -9,7 +9,7 @@ Monitoring · Containers · Virtualization · SSH · Automation · AI troublesho
 
 **[Website](https://lordraw77.github.io/janus-ops/)** · **[Docker Hub](https://hub.docker.com/r/lordraw/janus-ops)** · **[Roadmap](docs/PLAN.md)**
 
-![Status](https://img.shields.io/badge/status-pre--1.0%20(0.22)-F59E0B?style=flat-square)
+![Status](https://img.shields.io/badge/status-pre--1.0%20(0.23)-F59E0B?style=flat-square)
 ![Backend](https://img.shields.io/badge/backend-FastAPI%20%C2%B7%20Python%203.12-10B981?style=flat-square)
 ![Frontend](https://img.shields.io/badge/frontend-Next.js%20%C2%B7%20TypeScript-22D3EE?style=flat-square)
 ![Agent](https://img.shields.io/badge/agent-Go%20static%20binary-818CF8?style=flat-square)
@@ -480,7 +480,7 @@ Logo, favicons, tokens, base CSS, reference components and the app-shell mockup 
 
 ## Project status & roadmap
 
-> 🚧 **Pre-1.0 (0.22.x).** Available today: the single `lordraw/janus-ops` image, LDAP
+> 🚧 **Pre-1.0 (0.23.x).** Available today: the single `lordraw/janus-ops` image, LDAP
 > sign-in, user/role/permission management, optional TOTP, break-glass account, hash-chained
 > audit log, inventory and credential vault (phase F0), **web SSH bastion** with host key
 > pinning, session recording, SFTP browser, command broadcast and snippets (phase F1),

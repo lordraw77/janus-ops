@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (migration 0054)
+## 0.23.0 — 2026-12-23 (migration 0054)
 
 **Added**
 - **Remote syslog** (compose profile `syslog`): a receiver on 514 UDP and TCP (RFC 3164 and 5424) for the hosts of the
