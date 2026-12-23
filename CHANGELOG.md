@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.23.1 — 2026-12-23
+
+**Fixed**
+- Syslog: the `syslog` container of 0.23.0 started a second web server instead of the receiver. Stop it until you update
+  (`docker compose stop syslog`).
+
 ## 0.23.0 — 2026-12-23 (migration 0054)
 
 **Added**

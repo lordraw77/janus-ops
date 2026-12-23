@@ -79,3 +79,23 @@ def test_empty_recordings_dir_disables_recording(value: str) -> None:
 @pytest.mark.parametrize(("value", "expected"), [("", None), ("  ", None), (" abc= ", "abc=")])
 def test_release_public_key_blank_is_unset(value: str, expected: str | None) -> None:
     assert make_settings(agent_release_public_key=value).agent_release_public_key == expected
+
+
+@pytest.mark.parametrize("command", ["lan-scan", "snmp-trap", "syslog"])
+def test_cli_starts_the_worker_not_the_web_server(
+    command: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started: list[str] = []
+
+    async def worker(name: str, settings: object) -> int:
+        started.append(name)
+        return 0
+
+    get_settings.cache_clear()
+    monkeypatch.setenv("JANUS_DATABASE_URL", UNREACHABLE_DB)
+    monkeypatch.setattr("janus_ops.cli._worker", worker)
+    try:
+        assert main([command]) == 0
+    finally:
+        get_settings.cache_clear()
+    assert started == [command]

@@ -350,7 +350,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "secrets":
         return _secrets_command(args, settings)
 
-    if args.command in ("lan-scan", "snmp-trap"):
+    if args.command in ("lan-scan", "snmp-trap", "syslog"):
         import asyncio
 
         return asyncio.run(_worker(args.command, settings))
