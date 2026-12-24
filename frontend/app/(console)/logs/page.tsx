@@ -7,7 +7,6 @@ import { Suspense, useEffect, useState } from "react";
 import { Alert, Button, Card, Field, Loading, Select, TextInput } from "@/components/ui";
 import { api, message, useResource } from "@/lib/api";
 import { RequirePermission } from "@/lib/auth";
-import type { InventoryNode } from "@/lib/inventory";
 
 type Message = {
   id: number;
@@ -27,10 +26,11 @@ const RANGES = [
   [24, "Last 24 hours"],
   [168, "Last 7 days"],
   [720, "Last 30 days"],
-  [8784, "Everything kept"],
+  [87600, "Everything kept"],
 ] as const;
 const PAGE = 200;
 const POLL_MS = 5_000;
+const HOSTS_MS = 30_000;
 
 const color = (severity: number) => (severity <= 3 ? "text-danger" : severity === 4 ? "text-warn" : "text-fg-muted");
 
@@ -69,13 +69,20 @@ function Logs() {
   const [older, setOlder] = useState<Message[]>([]);
   const [more, setMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const nodes = useResource<InventoryNode[]>("/nodes");
+  const hosts = useResource<{ id: string; name: string }[]>("/syslog/hosts");
+  const reloadHosts = hosts.reload;
   const status = useResource<Status>("/syslog/status");
 
   useEffect(() => {
     const t = setTimeout(() => setQ(typed.trim()), 400);
     return () => clearTimeout(t);
   }, [typed]);
+
+  // a host shows up in the list with its first message
+  useEffect(() => {
+    const t = setInterval(reloadHosts, HOSTS_MS);
+    return () => clearInterval(t);
+  }, [reloadHosts]);
 
   const params = new URLSearchParams({ hours, limit: String(PAGE) });
   if (node) params.set("node_id", node);
@@ -134,7 +141,9 @@ function Logs() {
         <Field label="Host">
           <Select value={node} onChange={(e) => filter(setNode)(e.target.value)}>
             <option value="">All hosts</option>
-            {(nodes.data ?? []).map((n) => (
+            {/* opened from a node page that has sent nothing: the filter must stay visible */}
+            {node && hosts.data && !hosts.data.some((n) => n.id === node) && <option value={node}>Selected host (no messages)</option>}
+            {(hosts.data ?? []).map((n) => (
               <option key={n.id} value={n.id}>
                 {n.name}
               </option>

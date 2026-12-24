@@ -882,7 +882,7 @@ What is **not** done is listed here once, with the reason, and moves to the back
 | OIDC | **Done** (migration `0052`): authorization code + PKCE, id_token verified against the JWKS, groups → roles, accounts by (issuer, subject), SSO users in Users & roles. Tested against a fake provider with real RSA/EC signatures (`test_oidc_unit.py`, `test_oidc_integration.py` on a real database) and **end to end against Keycloak 26.4.7** (2026-12-07: confidential client with PKCE, group membership mapper with full paths; operator and admin by group, a user in no Janus-Ops group refused, disable from Users & roles ends the session, a callback opened in another browser refused, a code used once). Not yet tried: Authentik, Entra ID, a real browser on the console | Authentik / Entra ID |
 | NTLM proxy | Outside the F8+ row as built | a decision |
 
-Releasing it: version bump (done: 0.17.0, 0.17.1, 0.19.0, 0.20.0, 0.21.0, 0.21.1, 0.21.2, 0.22.0, 0.23.0, 0.23.1), rebuild and sign the agent (the key stays off this host, `docs/AGENT_RELEASE.md`), commit
+Releasing it: version bump (done: 0.17.0, 0.17.1, 0.19.0, 0.20.0, 0.21.0, 0.21.1, 0.21.2, 0.22.0, 0.23.0, 0.23.1, 0.23.2), rebuild and sign the agent (the key stays off this host, `docs/AGENT_RELEASE.md`), commit
 the signatures, `make release`. The new agents announce `pty_user`; older agents keep working and are refused only when a shell
 as a given user is asked.
 

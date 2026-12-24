@@ -5,6 +5,9 @@ address is the address of an inventory node (a node addressed by name is resolve
 else is dropped and only counted. Syslog has no authentication: this protects the database from
 strangers, not from someone who can spoof a node's address on the network.
 
+Messages are kept for the days set in the console (Settings, `syslog_settings`), or
+JANUS_SYSLOG_KEEP_DAYS when none is set there.
+
 Each source is limited to JANUS_SYSLOG_RATE_PER_MIN messages a minute. The time of a message
 is when it arrived: device clocks are often wrong. TCP accepts both framings of RFC 6587
 (octet counting and one message per line).
@@ -142,7 +145,8 @@ class Receiver:
     def __init__(
         self, db: AsyncEngine, host: str, port: int, keep_days: int, rate_per_min: int
     ) -> None:
-        self.db, self.host, self.port, self.keep_days = db, host, port, keep_days
+        self.db, self.host, self.port = db, host, port
+        self.keep_days = self.default_keep_days = keep_days
         self.limit = RateLimit(rate_per_min)
         self.queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(QUEUE_MAX)
         self.nodes: dict[str, str] = {}  # address -> node id
@@ -234,6 +238,13 @@ class Receiver:
         self.received += len(batch)
         return len(batch)
 
+    async def load_keep_days(self) -> bool:
+        """The value of the console wins over the environment. True when it changed."""
+        async with self.db.connect() as conn:
+            chosen = await conn.scalar(text("SELECT keep_days FROM syslog_settings"))
+        previous, self.keep_days = self.keep_days, chosen or self.default_keep_days
+        return previous != self.keep_days
+
     async def prune(self) -> None:
         async with self.db.begin() as conn:
             await conn.execute(
@@ -278,6 +289,7 @@ class Receiver:
     async def open(self) -> None:
         loop = asyncio.get_running_loop()
         await self.load_nodes()
+        await self.load_keep_days()
         self._udp, _ = await loop.create_datagram_endpoint(
             lambda: _Udp(self), local_addr=(self.host, self.port)
         )
@@ -304,7 +316,7 @@ class Receiver:
                     "port": self.port,
                     "dropped": self.dropped,
                     "received": self.received,
-                    "keep_days": self.keep_days,
+                    "default_keep_days": self.default_keep_days,
                 },
             )
         )
@@ -317,6 +329,8 @@ class Receiver:
                     if time.monotonic() - refreshed > NODES_REFRESH_S:
                         refreshed = time.monotonic()
                         await self.load_nodes()
+                        if await self.load_keep_days():
+                            pruned = 0.0  # apply the new value now
                     if time.monotonic() - pruned > 3600:
                         pruned = time.monotonic()
                         await self.prune()

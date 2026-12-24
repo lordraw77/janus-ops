@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.23.2 — 2026-12-24 (migration 0055)
+
+**Added**
+- Syslog: the days the messages are kept are set in **Settings → General** (default 30, 1–3650; permission
+  `archive.manage`). The receiver applies a change within a minute. `JANUS_SYSLOG_KEEP_DAYS` is the default when nothing
+  is set there.
+
+**Changed**
+- Logs: the **Host** list holds only the hosts that have sent messages.
+
 ## 0.23.1 — 2026-12-23
 
 **Fixed**

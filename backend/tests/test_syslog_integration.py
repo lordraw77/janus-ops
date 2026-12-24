@@ -85,6 +85,32 @@ def test_messages_are_attributed_stored_and_searched() -> None:
             # compressed messages are still found
             run_sql("SELECT compress_chunk(c) FROM show_chunks('syslog_message') c")
             assert len(search(q="over")) == 2
+            assert [h["name"] for h in op.get("/api/v1/syslog/hosts").json()] == ["syslog-sender"]
         finally:
             assert op.delete(f"/api/v1/nodes/{node_id}").status_code == 204
         assert search() == []
+        assert op.get("/api/v1/syslog/hosts").json() == []
+
+
+async def read_keep_days() -> list[tuple[bool, int]]:
+    engine = create_async_engine(DB_URL)
+    receiver = syslog.Receiver(engine, "127.0.0.1", 0, keep_days=45, rate_per_min=100)
+    try:
+        return [(await receiver.load_keep_days(), receiver.keep_days) for _ in range(2)]
+    finally:
+        await engine.dispose()
+
+
+def test_retention_is_set_from_the_console() -> None:
+    run_sql("UPDATE syslog_settings SET keep_days = NULL")
+    # nothing chosen: the environment of the receiver applies
+    assert asyncio.run(read_keep_days()) == [(False, 45), (False, 45)]
+    with signed_in("bob") as op:
+        assert op.get("/api/v1/syslog/status").json()["keep_days"] == 30
+        assert op.put("/api/v1/syslog/settings", json={"keep_days": 7}).status_code == 403
+    with signed_in("alice") as admin:
+        assert admin.put("/api/v1/syslog/settings", json={"keep_days": 0}).status_code == 422
+        assert admin.put("/api/v1/syslog/settings", json={"keep_days": 7}).status_code == 204
+        assert admin.get("/api/v1/syslog/status").json()["keep_days"] == 7
+    assert asyncio.run(read_keep_days()) == [(True, 7), (False, 7)]
+    run_sql("UPDATE syslog_settings SET keep_days = NULL")

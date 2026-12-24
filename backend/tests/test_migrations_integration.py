@@ -39,6 +39,7 @@ EXPECTED_TABLES = {
     "snmp_mib_object",
     "snmp_trap",
     "syslog_message",
+    "syslog_settings",
     "ai_config",
     "ai_diagnosis",
     "ai_iac",

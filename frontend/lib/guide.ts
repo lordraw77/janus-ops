@@ -327,7 +327,7 @@ export const GUIDE: GuideSection[] = [
     blocks: [
       {
         t: "p",
-        text: "The optional **syslog receiver** listens on **514/udp and 514/tcp** and keeps the messages of **inventory hosts**, matched by their source address (a host listed by name is resolved). Messages from other addresses are dropped and counted. The **Logs** page searches them by text, host, severity and time, and follows new ones while **Live** is on; a host page has a **Logs** button.",
+        text: "The optional **syslog receiver** listens on **514/udp and 514/tcp** and keeps the messages of **inventory hosts**, matched by their source address (a host listed by name is resolved). Messages from other addresses are dropped and counted. The **Logs** page searches them by text, host (those that have sent messages), severity and time, and follows new ones while **Live** is on; a host page has a **Logs** button.",
       },
       { t: "h", text: "Turning on the receiver" },
       {
@@ -342,7 +342,7 @@ export const GUIDE: GuideSection[] = [
       { t: "h", text: "Space and limits" },
       {
         t: "p",
-        text: "Messages are kept **30 days** (`JANUS_SYSLOG_KEEP_DAYS`) and compressed after two; the page shows the space they take. Each host is limited to `JANUS_SYSLOG_RATE_PER_MIN` messages a minute (3000), the rest are dropped and counted. Syslog is neither authenticated nor encrypted: use it on a trusted network. Everyone who may read the inventory can read the messages of the hosts in their scope.",
+        text: "Messages are kept **30 days**, or as many as set in **Settings → General → Syslog retention**, and compressed after two; the page shows the space they take. Each host is limited to `JANUS_SYSLOG_RATE_PER_MIN` messages a minute (3000), the rest are dropped and counted. Syslog is neither authenticated nor encrypted: use it on a trusted network. Everyone who may read the inventory can read the messages of the hosts in their scope.",
       },
     ],
   },

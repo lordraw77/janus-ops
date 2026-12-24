@@ -6,6 +6,7 @@ import { AiHealthCard, AiProvidersCard, AiRoutesCard } from "@/components/AiProv
 import { AiSettingsCard, McpSettingsCard } from "@/components/AiSettings";
 import { ConfigIoTab } from "@/components/ConfigIo";
 import { EnvironmentsCard } from "@/components/Environments";
+import { SyslogRetentionCard } from "@/components/SyslogRetention";
 import { Alert, Button, Card } from "@/components/ui";
 import { api, message, useResource } from "@/lib/api";
 import { type Permission, RequirePermission, useAuth } from "@/lib/auth";
@@ -151,6 +152,7 @@ function Settings() {
           <div className="grid gap-4 lg:grid-cols-2">
             <AgentsCard />
             <SystemCard />
+            <SyslogRetentionCard />
           </div>
         </div>
       )}
