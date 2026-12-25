@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.24.0 — 2026-12-25
+
+**Added**
+- [Homepage](https://gethomepage.dev/) widget: `GET /api/v1/homepage/summary` returns hosts, agents, open problems by
+  state and by category, and the five worst ones. Off unless `JANUS_HOMEPAGE_TOKEN` is set; setup in
+  [docs/HOMEPAGE.md](docs/HOMEPAGE.md).
+
 ## 0.23.2 — 2026-12-24 (migration 0055)
 
 **Added**

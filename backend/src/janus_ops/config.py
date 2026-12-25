@@ -143,6 +143,11 @@ class Settings(BaseSettings):
         description="Base64 ed25519 public key that signs agent releases (janus-ops agent-keygen);"
         " written to new agent installs, enables signed self-update (FR-84)",
     )
+    homepage_token: SecretStr | None = Field(
+        default=None,
+        description="Bearer token for /api/v1/homepage/summary (gethomepage.dev widget);"
+        " at least 32 characters, unset = endpoint off",
+    )
     agent_server_url: str | None = Field(
         default=None,
         description="https:// URL agents connect to; unset = the URL the operator is using",
@@ -381,6 +386,17 @@ class Settings(BaseSettings):
     def _release_key_empty_is_unset(cls, value: object) -> object:
         # compose passes "" for an unset variable: "not configured", not "not valid"
         return (value.strip() or None) if isinstance(value, str) else value
+
+    @field_validator("homepage_token", mode="before")
+    @classmethod
+    def _homepage_token(cls, value: object) -> object:
+        if isinstance(value, str):
+            value = value.strip()
+            if not value:
+                return None
+            if len(value) < 32:
+                raise ValueError("must be at least 32 characters (openssl rand -hex 32)")
+        return value
 
     @field_validator("ai_api_key", "ai_review_api_key", mode="before")
     @classmethod

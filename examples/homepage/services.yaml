@@ -1,0 +1,55 @@
+# Janus-Ops in Homepage (https://gethomepage.dev): paste under your config/services.yaml.
+# Setup: docs/HOMEPAGE.md. Replace janus.example.lan with the address of your console and give
+# the Homepage container HOMEPAGE_VAR_JANUS_TOKEN = the JANUS_HOMEPAGE_TOKEN of Janus-Ops.
+- Infrastructure:
+    - Janus-Ops:
+        href: https://janus.example.lan/
+        description: Hosts and open problems
+        icon: mdi-server-network
+        widgets:
+          - type: customapi
+            url: https://janus.example.lan/api/v1/homepage/summary
+            refreshInterval: 30000
+            headers: &janus
+              Authorization: Bearer {{HOMEPAGE_VAR_JANUS_TOKEN}}
+            mappings:
+              - { field: hosts.total, label: Hosts, format: number }
+              - { field: hosts.down, label: Down, format: number }
+              - { field: hosts.with_problems, label: With problems, format: number }
+              - { field: agents.offline, label: Agents offline, format: number }
+          - type: customapi
+            url: https://janus.example.lan/api/v1/homepage/summary
+            refreshInterval: 30000
+            headers: *janus
+            mappings:
+              - { field: problems.crit, label: Critical, format: number }
+              - { field: problems.warn, label: Warning, format: number }
+              - { field: problems.unknown, label: Unknown, format: number }
+              - { field: problems.unacknowledged, label: Unacked, format: number }
+          - type: customapi
+            url: https://janus.example.lan/api/v1/homepage/summary
+            refreshInterval: 30000
+            headers: *janus
+            mappings:
+              - { field: categories.host, label: Host, format: number }
+              - { field: categories.resources, label: Resources, format: number }
+              - { field: categories.services, label: Services, format: number }
+              - { field: categories.network, label: Network, format: number }
+          - type: customapi
+            url: https://janus.example.lan/api/v1/homepage/summary
+            refreshInterval: 30000
+            headers: *janus
+            mappings:
+              - { field: categories.virtualization, label: Proxmox, format: number }
+              - { field: categories.containers, label: Containers, format: number }
+              - { field: categories.backup, label: Backup, format: number }
+              - { field: categories.logs, label: Logs/traps, format: number }
+          - type: customapi
+            url: https://janus.example.lan/api/v1/homepage/summary
+            refreshInterval: 30000
+            headers: *janus
+            display: dynamic-list
+            mappings:
+              items: top
+              name: title
+              label: state

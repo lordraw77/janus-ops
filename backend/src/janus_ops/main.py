@@ -12,7 +12,7 @@ from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from janus_ops import __version__, config_router, health, retention
+from janus_ops import __version__, config_router, health, homepage, retention
 from janus_ops.admin import audit_log, roles, users
 from janus_ops.agents import gateway, manual, telemetry
 from janus_ops.agents import router as agents
@@ -274,6 +274,7 @@ def create_app(
         snmp_trap_router.router,
         syslog_router.router,
         fritz_router.router,
+        homepage.router,
         discovery.router,
         lan.router,
         template_discovery.router,  # before templates: /templates/suggestions is not an id

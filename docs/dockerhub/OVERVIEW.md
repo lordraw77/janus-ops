@@ -119,7 +119,7 @@ Check readiness:
 
 ```bash
 curl -k https://localhost/api/v1/ready
-# {"status":"ok","version":"0.23.2","checks":{"timescaledb":"ok","schema":"ok","database":"ok"}}
+# {"status":"ok","version":"0.24.0","checks":{"timescaledb":"ok","schema":"ok","database":"ok"}}
 ```
 
 Optional pieces of `compose.yaml` are **profiles**: list the ones you want in `COMPOSE_PROFILES` in `.env`.
@@ -321,12 +321,12 @@ Sign in as `breakglass`. Every use is audited and logged as a warning.
 # 1. Apply the schema (needs PostgreSQL 16 with the TimescaleDB extension)
 docker run --rm \
   -e JANUS_DATABASE_URL='postgresql+asyncpg://janus:PASSWORD@db-host:5432/janus' \
-  lordraw/janus-ops:0.23.2 migrate
+  lordraw/janus-ops:0.24.0 migrate
 
 # 2. Start the server
 docker run -d --name janus-ops -p 127.0.0.1:8000:8000 \
   -e JANUS_DATABASE_URL='postgresql+asyncpg://janus:PASSWORD@db-host:5432/janus' \
-  lordraw/janus-ops:0.23.2
+  lordraw/janus-ops:0.24.0
 ```
 
 ## Configuration
@@ -374,6 +374,7 @@ Variables read by the `janus-ops` process:
 | `JANUS_AGENT_ENROLL_TTL_S` / `JANUS_AGENT_BOOTSTRAP_WAIT_S` | `900` / `45` | Lifetime of the enrolment token; how long a bootstrap waits for the agent |
 | `JANUS_AGENT_DIR` | `/app/agent` | Agent binaries copied to nodes and pushed as updates (built into the image, signed) |
 | `JANUS_AGENT_RELEASE_PUBLIC_KEY` | unset | Base64 ed25519 public key of the agent release key; written to new installs, enables signed updates |
+| `JANUS_HOMEPAGE_TOKEN` | unset | At least 32 characters: opens the read-only summary for the [Homepage widget](https://github.com/lordraw77/janus-ops/blob/main/docs/HOMEPAGE.md) |
 | `JANUS_MONITORING_ENABLED` | `true` | Run the check engine and notification dispatcher in the server |
 | `JANUS_TELEGRAM_APPROVALS` | `false` | Decide workflow approvals with Telegram buttons (the server polls Telegram while an approval waits) |
 | `JANUS_SESSION_TTL_S` / `JANUS_SESSION_IDLE_S` | `28800` / `3600` | Session lifetime / inactivity timeout, seconds |
@@ -384,7 +385,7 @@ Variables used by the Compose stack (`.env`):
 
 | Variable | Default | Description |
 |---|---|---|
-| `JANUS_IMAGE` / `JANUS_VERSION` | `lordraw/janus-ops` / `0.23.2` | Image and tag to run |
+| `JANUS_IMAGE` / `JANUS_VERSION` | `lordraw/janus-ops` / `0.24.0` | Image and tag to run |
 | `JANUS_DOMAIN` | `localhost` | Host name served by Caddy |
 | `JANUS_TLS` | `internal` | `internal` (local CA, works offline) or an e-mail for ACME |
 | `JANUS_HTTP_PORT` / `JANUS_HTTPS_PORT` | `80` / `443` | Host ports of the proxy |
@@ -435,7 +436,7 @@ Variables used by the Compose stack (`.env`):
 
 | Tag | Meaning |
 |---|---|
-| `X.Y.Z` (e.g. `0.23.2`) | Immutable release, built from git tag `vX.Y.Z` |
+| `X.Y.Z` (e.g. `0.24.0`) | Immutable release, built from git tag `vX.Y.Z` |
 | `X.Y` (e.g. `0.5`) | Latest patch release of that minor version |
 | `latest` | Most recent release |
 
